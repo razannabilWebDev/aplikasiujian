@@ -1,0 +1,101 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Exam;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Exam\JoinExamRequest;
+use App\Models\Exam;
+use App\Models\ExamSession;
+use App\Services\ExamSessionService;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\View\View;
+
+/**
+ * Pintu masuk ruang ujian untuk siswa (PRD § 2E).
+ *
+ * Alurnya sengaja eksplisit: siswa mengetik kode token yang diberikan
+ * pengawas, server mencocokkannya, baru sesi dibuat. Daftar ujian yang
+ * tampil HANYA informatif -- tidak ada tombol "Mulai" di tiap baris,
+ * karena kalau tombolnya ada maka token tidak lagi jadi syarat akses
+ * dan seluruh proteksi PRD § 2E tidak berarti.
+ */
+class EntryController extends Controller
+{
+    public function __construct(private readonly ExamSessionService $sessions) {}
+
+    /**
+     * Daftar ujian yang sedang terbuka + riwayat sesi siswa sendiri.
+     */
+    public function index(Request $request): View
+    {
+        $student = $request->user();
+
+        /*
+         * `withCount` bersyarat, bukan `with('sessions')`. Kalau seluruh
+         * sesi di-eager-load, halaman ini membesar seiring bertambahnya
+         * jumlah siswa -- padahal yang direndered tetap cuma angka milik
+         * siswa yang sedang login.
+         */
+        $exams = Exam::query()
+            ->openForStudent()
+            ->with('subject:id,name')
+            ->withCount([
+                'questions',
+                'sessions as student_sessions_count' => fn ($query) => $query
+                    ->where('user_id', $student->id),
+            ])
+            ->orderBy('end_time')
+            ->get();
+
+        $sessions = ExamSession::query()
+            ->with('exam:id,title')
+            ->withCount([
+                'answers',
+                'answers as answered_answers_count' => fn ($query) => $query
+                    ->whereNotNull('answer'),
+            ])
+            ->where('user_id', $student->id)
+            ->latest('id')
+            ->get();
+
+        return view('exam.index', [
+            'exams' => $exams,
+            'sessions' => $sessions,
+        ]);
+    }
+
+    /**
+     * Verifikasi token lalu mulai (atau lanjutkan) sesi ujian.
+     *
+     * `start()` bersifat idempoten: siswa yang menekan dua kali, atau
+     * me-refresh di tengah, tetap memakai `deadline` yang dikunci pada
+     * sesi pertama.
+     */
+    public function start(JoinExamRequest $request): RedirectResponse
+    {
+        $exam = Exam::query()
+            ->where('token', $request->string('token')->toString())
+            ->first();
+
+        /*
+         * Satu jalur penolakan untuk "token tidak ada" maupun "ujian sudah
+         * ditutup". Kalau keduanya dibedakan, token yang bisa dipindai
+         * akan terlihat dari perbedaan balasannya.
+         */
+        if ($exam === null || ! Gate::allows('join', $exam)) {
+            return back()
+                ->withInput()
+                ->withErrors([
+                    'token' => 'Kode token tidak ditemukan atau ujian sudah tidak berlaku.',
+                ]);
+        }
+
+        $session = $this->sessions->start($request->user(), $exam);
+
+        return to_route('exam.room', $session);
+    }
+}

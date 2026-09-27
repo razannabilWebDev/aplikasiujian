@@ -1,0 +1,411 @@
+/**
+ * Ruang ujian — orkestrator.
+ *
+ * File ini hanya merangkai modul-modul lain. Semua logika auto-save,
+ * heartbeat, dan konfirmasi ada di berkas masing-masing:
+ *
+ *   exam/bridge.js    satu-satunya tempat yang tahu CSRF, bentuk respons,
+ *                     dan apa yang harus dilakukan terhadap kode status
+ *   exam/timer.js     hitung mundur, bisa dikoreksi dari server
+ *   exam/autosave.js  radio / uraian / ragu-ragu -> POST .../answer
+ *   exam/heartbeat.js GET .../heartbeat tiap 20 detik
+ *   exam/guard.js     blokir ringan + log (sub-tahap 1B3a)
+ *   modal.js          driver generik <x-modal>
+ *
+ * Yang dipatuhi:
+ *  - Navigasi tidak pernah memakai tombol panah global. Radio button
+ *    memakai tombol panah untuk berpindah pilihan, jadi listener global
+ *    akan menabrak perilaku native browser.
+ *  - Penanda soal pada URL memakai `history.replaceState`, bukan
+ *    `location.hash` biasa. Hash biasa menambah entry di tombol Back,
+ *    dan tombol Back di ruang ujian bisa mengembalikan halaman ke soal
+ *    sebelumnya tanpa disengaja.
+ *  - Tidak ada satu pun keputusan "apakah ujian sudah selesai" yang
+ *    diambil di sini. Semuanya menunggu jawaban server.
+ */
+
+import Toast from '../toast';
+import { closeModal } from '../modal';
+import { isTerminal, readConfig, reportTerminal, send } from './bridge';
+import { createAutosave } from './autosave';
+import { createHeartbeat } from './heartbeat';
+import { createTimer } from './timer';
+import { installGuard } from './guard';
+
+const STORAGE_KEY = 'exam:text-scale';
+
+const SUBMIT_MODAL_ID = '#exam-submit';
+
+/* ------------------------------------------------------------------ */
+/* Navigasi soal                                                       */
+/* ------------------------------------------------------------------ */
+
+function readInitialPosition(blocks) {
+    const raw = window.location.hash.replace('#q', '');
+    const parsed = Number.parseInt(raw, 10);
+
+    if (Number.isNaN(parsed)) {
+        return 1;
+    }
+
+    return blocks.some((block) => Number(block.dataset.position) === parsed)
+        ? parsed
+        : 1;
+}
+
+function bindNavigation(root) {
+    const blocks = [...root.querySelectorAll('[data-question-block]')];
+
+    if (blocks.length === 0) {
+        return;
+    }
+
+    const counter = document.querySelector('[data-exam-counter]');
+    const navButtons = [...document.querySelectorAll('[data-exam-nav]')];
+    const prevButton = document.querySelector('[data-exam-prev]');
+    const nextButton = document.querySelector('[data-exam-next]');
+
+    let current = 0;
+
+    function show(position) {
+        current = blocks.findIndex(
+            (block) => Number(block.dataset.position) === position,
+        );
+
+        if (current === -1) {
+            return;
+        }
+
+        blocks.forEach((block, index) => {
+            block.classList.toggle('hidden', index !== current);
+        });
+
+        navButtons.forEach((button) => {
+            const active = Number(button.dataset.position) === position;
+
+            button.classList.toggle('ring-2', active);
+            button.classList.toggle('ring-tertiary', active);
+            button.classList.toggle('ring-offset-1', active);
+        });
+
+        if (counter) {
+            counter.textContent = `Soal ${position} dari ${blocks.length}`;
+        }
+
+        prevButton?.toggleAttribute('disabled', current === 0);
+        nextButton?.toggleAttribute('disabled', current === blocks.length - 1);
+
+        window.history.replaceState(null, '', `#q${position}`);
+    }
+
+    function step(offset) {
+        const next = current + offset;
+
+        if (next < 0 || next >= blocks.length) {
+            return;
+        }
+
+        show(Number(blocks[next].dataset.position));
+    }
+
+    prevButton?.addEventListener('click', () => step(-1));
+    nextButton?.addEventListener('click', () => step(1));
+
+    navButtons.forEach((button) => {
+        button.addEventListener('click', () => {
+            show(Number(button.dataset.position));
+        });
+    });
+
+    show(readInitialPosition(blocks));
+}
+
+/* ------------------------------------------------------------------ */
+/* Kontrol ukuran teks (aksesibilitas, PRD § 2A)                       */
+/* ------------------------------------------------------------------ */
+
+function applyScale(scale) {
+    document.documentElement.style.setProperty('--exam-scale', String(scale));
+
+    document.querySelectorAll('[data-text-size]').forEach((button) => {
+        const active = button.dataset.textSize === String(scale);
+
+        // Kedua kelas dilepas/dipasang, bukan hanya menambahkan yang aktif.
+        // Kalau `text-tertiary` ditambahkan di atas `text-secondary` yang
+        // sudah ada, warna akhirnya bergantung pada urutan utility di CSS
+        // hasil build -- bisa berubah kalau Tailwind diperbarui.
+        button.classList.toggle('text-tertiary', active);
+        button.classList.toggle('text-secondary', !active);
+        button.setAttribute('aria-pressed', String(active));
+    });
+}
+
+function bindTextSize() {
+    const buttons = [...document.querySelectorAll('[data-text-size]')];
+
+    if (buttons.length === 0) {
+        return;
+    }
+
+    let stored = null;
+
+    try {
+        stored = window.localStorage.getItem(STORAGE_KEY);
+    } catch {
+        // Private mode / storage diblokir: ukuran teks tetap bisa diubah,
+        // hanya tidak diingat antar halaman.
+    }
+
+    const allowed = buttons.map((button) => button.dataset.textSize);
+
+    applyScale(allowed.includes(stored) ? stored : '1');
+
+    buttons.forEach((button) => {
+        button.addEventListener('click', () => {
+            applyScale(button.dataset.textSize);
+
+            try {
+                window.localStorage.setItem(STORAGE_KEY, button.dataset.textSize);
+            } catch {
+                // Diabaikan, lihat catatan di atas.
+            }
+        });
+    });
+}
+
+/* ------------------------------------------------------------------ */
+/* Pengumpulan jawaban                                                 */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Kunci seluruh kontrol soal.
+ *
+ * Dipakai kalau server menyatakan sesi sudah final: meninggalkan
+ * question yang bisa diklik akan membuat siswa mengira jawabannya masih
+ * bisa disimpan, padahal apa pun yang ia ketik akan ditolak dengan 409.
+ */
+function lockControls() {
+    document.querySelectorAll('[data-question-block]').forEach((block) => {
+        block.querySelectorAll('input, textarea').forEach((field) => {
+            field.disabled = true;
+        });
+    });
+
+    document.querySelectorAll('[data-exam-prev], [data-exam-next], [data-exam-nav], [data-exam-submit]')
+        .forEach((button) => {
+            button.setAttribute('disabled', 'disabled');
+        });
+
+    document.body.classList.add('pointer-events-none');
+}
+
+/**
+ * Alur tombol "Kumpulkan".
+ *
+ * Urutannya penting dan tidak boleh diacak:
+ *   1. `flushPending()` menyelesaikan SEMUA request yang masih menggantung
+ *      dan mengirim yang masih di-debounce. Ini yang mencegah jawaban
+ *      500 ms terakhir hilang -- tombol yang bisa diklik tanpa flush akan
+ *      membuang pekerjaan siswa.
+ *   2. Baru `POST .../submit` dikirim.
+ *
+ * Kalau flush gagal, submit tetap dikirim. Alasannya di `autosave.js`:
+ * kalau jaringan memang mati, POST submit juga akan mati, jadi tidak ada
+ * yang hilang. Menahan siswa di modal hanya menjebaknya.
+ */
+function bindSubmit({ config, autosave, onFinished }) {
+    const button = document.querySelector('[data-exam-submit]');
+    const confirmButton = document.querySelector('[data-exam-submit-confirm]');
+
+    if (!button || !confirmButton) {
+        return;
+    }
+
+    let submitting = false;
+
+    confirmButton.addEventListener('click', async () => {
+        // Pengaman klik ganda. Tombolnya baru nonaktif setelah DOM sempat
+        // dirender ulang, dan dua klik cepat itu kejadian yang biasa.
+        if (submitting) {
+            return;
+        }
+
+        submitting = true;
+
+        const originalLabel = confirmButton.textContent;
+
+        confirmButton.textContent = 'Mengumpulkan...';
+        confirmButton.setAttribute('disabled', 'disabled');
+
+        try {
+            const flushed = await autosave.flushPending();
+
+            if (!flushed) {
+                Toast.warning(
+                    'Sebagian jawaban belum terkonfirmasi tersimpan. '
+                    + 'Pengumpulan tetap dilanjutkan.',
+                    'Penyimpanan belum tuntas',
+                );
+            }
+
+            const envelope = await send(config.endpoints.submit, { method: 'POST' });
+
+            closeModal(SUBMIT_MODAL_ID);
+
+            Toast.success(envelope.message ?? 'Ujian dikumpulkan.');
+
+            onFinished?.();
+
+            window.location.href = config.exams_url;
+        } catch (error) {
+            submitting = false;
+            confirmButton.textContent = originalLabel;
+            confirmButton.removeAttribute('disabled');
+
+            if (isTerminal(error)) {
+                reportTerminal(error);
+                onFinished?.();
+
+                return;
+            }
+
+            // 422/429 sudah ditangani bridge. Sisanya: jaringan atau 5xx.
+            // Modal sengaja dibiarkan terbuka supaya siswa bisa menekan
+            // tombolnya lagi tanpa harus membuka ulang dialog.
+            Toast.sticky(
+                'danger',
+                'Ujian belum berhasil dikumpulkan. Periksa koneksi lalu coba lagi.',
+                'Gagal mengumpulkan',
+            );
+        }
+    });
+}
+
+/* ------------------------------------------------------------------ */
+/* Inisialisasi                                                        */
+/* ------------------------------------------------------------------ */
+
+function init() {
+    const room = document.querySelector('[data-exam-room]');
+
+    // Tanpa blok soal, navigasi tidak punya yang ditampilkan. Timer dan
+    // kontrol ukuran teks tetap dipasang supaya halaman tetap hidup.
+    if (room) {
+        bindNavigation(room);
+    }
+
+    bindTextSize();
+
+    // Tanpa `#exam-config`, auto-save dan heartbeat tidak boleh jalan
+    // sama sekali: lebih baik halaman diam daripada diam-diam membuang
+    // jawaban. `readConfig()` melempar error kalau blok itu hilang.
+    let config;
+
+    try {
+        config = readConfig();
+    } catch (error) {
+        Toast.sticky('danger', error.message, 'Ruang ujian tidak siap');
+
+        return;
+    }
+
+    const driftThreshold = Number(config.drift_threshold_seconds) || 3;
+
+    /*
+     * `beatNow` sengaja baru diisi setelah heartbeat dibuat. `onExpire`
+     * di bawah memakainya lewat closure, dan `onExpire` baru dipanggil
+     * satu detik setelah timer berjalan -- jadi pada saat itu variabelnya
+     * sudah terisi.
+     */
+    let beatNow = () => {};
+    let autosave = null;
+
+    /*
+     * Guard dipasang lebih dulu, sebelum timer, karena blokir ringan
+     * adalah satu-satunya bagian ruang ujian yang menambah listener di
+     * `document` -- dan `document` sudah siap di titik ini. Kalau
+     * `installGuard()` mengembalikan null, itu berarti blok
+     * `#exam-config` tidak punya `endpoints.violation`; auto-save tetap
+     * jalan, blokir ringan tidak ada. `guard.js` sudah menjelaskan
+     * kenapa memilih diam daripada memasang listener yang tidak bisa
+     * mengirim apa pun.
+     */
+    const guard = installGuard({ config });
+
+    const timer = createTimer(document.querySelector('[data-timer]'), {
+        onExpire: () => {
+            /*
+             * Timer lokal mencapai nol BUKAN berarti waktu ujian habis --
+             * hanya bahwa hitungan di layar habis. Yang memastikan adalah
+             * server, jadi langsung tanya server. Kalau memang habis,
+             * middleware menutup sesi dan membalas 403.
+             */
+            beatNow();
+        },
+    });
+
+    timer.set(Number(config.remaining_seconds) || 0);
+
+    function stopEverything() {
+        timer.stop();
+        heartbeat.stop();
+
+        /*
+         * Setelah sesi final, `POST .../violation` hanya menghasilkan
+         * 409. Melanjutkannya hanya membakar kuota `exam-poll` untuk
+         * hasil yang sudah tidak berguna.
+         */
+        guard?.stop();
+        lockControls();
+    }
+
+    const heartbeat = createHeartbeat({
+        onSnapshot: (state) => {
+            // Koreksi SELISIH-nya (lihat `shouldCorrectDrift`), bukan
+            // menyalin angka mentah -- itu yang mencegah timer berkedip.
+            timer.correct(state.remaining_seconds, driftThreshold);
+
+            if (state.is_finished) {
+                stopEverything();
+            }
+        },
+        onTerminal: () => {
+            stopEverything();
+        },
+    });
+
+    beatNow = () => {
+        heartbeat.beat();
+    };
+
+    autosave = createAutosave({
+        root: room ?? document.createElement('div'),
+        onTerminal: () => {
+            stopEverything();
+        },
+    });
+
+    bindSubmit({
+        config,
+        autosave,
+        onFinished: () => {
+            timer.stop();
+        },
+    });
+
+    timer.start();
+    heartbeat.start();
+
+    // Jaring pengaman terakhir: heartbeat dan auto-save sudah memasang
+    // listener `pagehide` masing-masing, tapi listener ini menutup
+    // countdown begitu halaman tidak bisa dipakai lagi.
+    window.addEventListener('pagehide', () => {
+        timer.stop();
+    });
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init, { once: true });
+} else {
+    init();
+}

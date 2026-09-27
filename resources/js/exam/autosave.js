@@ -1,0 +1,610 @@
+/**
+ * Auto-save jawaban ruang ujian (PRD § 2A, skills/ajax_autosave.md).
+ *
+ * Tiga sumber perubahan, semuanya mengirim ke endpoint yang sama:
+ *   1. Pilihan ganda   -> event `change`, LANGSUNG, tanpa debounce.
+ *      Satu klik = satu request, dan `exam-autosave` (120/menit) jauh di
+ *      atas kebutuhan nyata. Debounce di sini justru berbahaya: siswa
+ *      menekan tombol "Kumpulkan" 200 ms setelah memilih, dan jawaban
+ *      yang masih di-debounce akan hilang.
+ *   2. Jawaban uraian   -> event `input`, DEBOUNCE 500 ms sesuai skill,
+ *      ditambah flush saat `change` (blur) supaya 500 ms terakhir tidak
+ *      tertinggal.
+ *   3. Checkbox ragu-ragu -> `change`, seperti pilihan ganda.
+ *
+ * Tiga aturan yang jadi alasan file ini tidak sesederhana `fetch` biasa:
+ *
+ * A. RANTAI PER SOAL. Dua request untuk soal yang sama yang menyala
+ *    bersamaan bisa tiba di server dengan urutan terbalik, dan jawaban
+ *    yang tersimpan jadi yang lama. Jadi setiap soal punya rantai
+ *    promise-nya sendiri: request berikutnya menunggu yang sebelumnya
+ *    selesai, bukan berlomba.
+ *
+ * B. WARNA GRID HANYA DARI KONFIRMASI SERVER. `skills/ajax_autosave.md`
+ *    § 3 menanyakan warna grid berubah saat request jalan, lalu
+ *    dikembalikan ke semula kalau gagal. Di sini warna hanya berubah
+ *    setelah server mengonfirmasi -- saat request jalan, nomornya cuma
+ *    diredupkan. Konsekuensinya: grid tidak pernah menampilkan jawaban
+ *    yang ternyata tidak tersimpan, dan tidak ada jalur "revert" yang
+ *    bisa salah. Isi jawaban siswa sendiri TIDAK PERNAH disentuh saat
+ *    gagal -- membatalkan ketikan yang sudah diketik adalah kehilangan
+ *    pekerjaan mereka, bukan perbaikan.
+ *
+ * C. JAWABAN SISWA DIAMANKAN SAAT KUMPULKAN. `flushPending()` menyelesaikan
+ *    request yang masih menggantung dan mengirim yang masih di-debounce
+ *    SEBELUM `POST .../submit` dikirim. Kalau ada yang gagal
+ *    permanen, submit tetap dikirim: kalau jaringan memang mati, POST
+ *    submit juga akan mati dan tidak ada yang hilang. Menahan siswa di
+ *    modal konfirmasi justru menjebaknya.
+ */
+
+import Toast from '../toast';
+import { isTerminal, readConfig, reportRecoverable, reportTerminal, send } from './bridge';
+import { sleep, waitBefore } from './backoff';
+
+/**
+ * Warna grid navigasi. HARUS sama persis dengan yang dirender
+ * `room.blade.php` -- kalau berbeda, tombol akan menyimpan utility
+ * kelas yang tidak lagi dipakai dan warnanya jadi tidak bisa ditebak
+ * (utility Tailwind bisa berubah urutannya setelah build ulang).
+ */
+const NAV_STATES = {
+    unanswered: ['border-line', 'bg-surface', 'text-secondary'],
+    answered: ['border-tertiary', 'bg-tertiary', 'text-white'],
+    doubtful: ['border-warning', 'bg-warning', 'text-white'],
+};
+
+const NAV_STATE_CLASSES = [
+    ...new Set(Object.values(NAV_STATES).flat()),
+];
+
+/**
+ * Jarak minimum antar toast "gagal menyimpan". Tanpa ini, satu outage
+ * jaringan selama 30 detik bisa menyhut 20 toast yang menumpuk dan
+ * menutupi soal yang sedang dikerjakan.
+ */
+const FAILURE_TOAST_INTERVAL_MS = 10000;
+
+/**
+ * @param {{root: HTMLElement, onTerminal?: () => void}} options
+ */
+export function createAutosave(options) {
+    const { root, onTerminal = null } = options;
+    const config = readConfig();
+
+    const maxRetries = Number(config.max_retries) || 3;
+    const debounceMs = Number(config.essay_debounce_ms) || 500;
+
+    /**
+     * questionId -> Promise. Wujud nyata dari aturan (A): satu soal hanya
+     * boleh punya satu request yang sedang berjalan.
+     *
+     * @type {Map<number, Promise<Object>>}
+     */
+    const chains = new Map();
+
+    /**
+     * questionId -> nomor urut naik. Balasan request yang sudah basi
+     * (mis. essay yang sudah diketik 5 karakter baru) DIABAIKAN, bukan
+     * ditimpa -- kalau tidak, grid akan berkedip ke keadaan lama.
+     *
+     * @type {Map<number, number>}
+     */
+    const sequences = new Map();
+
+    /**
+     * questionId -> jawaban terakhir yang sudah DIKONFIRMASI server.
+     * Dipakai untuk (1) menentukan warna grid, (2) menghitung badge
+     * progres, (3) menghemat request yang isinya tidak berubah.
+     *
+     * @type {Map<number, {answered: boolean, doubtful: boolean, key: string}>}
+     */
+    const confirmed = new Map();
+
+    /** @type {Map<number, ReturnType<typeof setTimeout>>} */
+    const essayTimers = new Map();
+
+    /** @type {Map<number, {questionId: number, answer: string|null, isDoubtful: boolean}>} */
+    const essayPending = new Map();
+
+    let closed = false;
+    let lastFailureToast = 0;
+
+    /* ---------------------------------------------------------------- */
+    /* Pembacaan DOM                                                    */
+    /* ---------------------------------------------------------------- */
+
+    function blockOf(questionId) {
+        return root.querySelector(`[data-question-block][data-question-id="${questionId}"]`);
+    }
+
+    function navOf(questionId) {
+        const block = blockOf(questionId);
+
+        if (!block) {
+            return null;
+        }
+
+        return document.querySelector(
+            `[data-exam-nav][data-position="${block.dataset.position}"]`,
+        );
+    }
+
+    function doubtfulInputOf(questionId) {
+        return blockOf(questionId)?.querySelector('[data-doubtful]') ?? null;
+    }
+
+    function readIsDoubtful(questionId) {
+        return Boolean(doubtfulInputOf(questionId)?.checked);
+    }
+
+    function payloadKey(answer, isDoubtful) {
+        return `${answer ?? ''}|${isDoubtful ? '1' : '0'}`;
+    }
+
+    function markSaving(questionId) {
+        navOf(questionId)?.classList.add('exam-nav-saving');
+    }
+
+    function clearSaving(questionId) {
+        navOf(questionId)?.classList.remove('exam-nav-saving');
+    }
+
+    /**
+     * Warnai tombol grid. Semua kelas state DIBUKA lebih dulu, baru yang
+     * benar dipasang -- bukan sekadar menambahkan, supaya ragu-ragu yang
+     * baru saja dilepas benar-benar hilang.
+     */
+    function paintNav(questionId, answered, doubtful) {
+        const button = navOf(questionId);
+
+        if (!button) {
+            return;
+        }
+
+        const state = doubtful ? 'doubtful' : (answered ? 'answered' : 'unanswered');
+
+        button.classList.remove(...NAV_STATE_CLASSES);
+        button.classList.add(...NAV_STATES[state]);
+    }
+
+    function refreshProgress() {
+        let answered = 0;
+        let doubtful = 0;
+
+        confirmed.forEach((value) => {
+            if (value.doubtful) {
+                doubtful += 1;
+            }
+
+            if (value.answered) {
+                answered += 1;
+            }
+        });
+
+        const answeredEl = document.querySelector('[data-progress-answered]');
+        const doubtfulEl = document.querySelector('[data-progress-doubtful-count]');
+
+        // `textContent`, bukan `innerHTML`: angka ini memang angka, tapi
+        // tidak ada alasan untuk membukanya jadi jalur XSS.
+        if (answeredEl) {
+            answeredEl.textContent = String(answered);
+        }
+
+        if (doubtfulEl) {
+            doubtfulEl.textContent = String(doubtful);
+        }
+
+        // Badge "Ragu-ragu" hanya dirender server kalau jumlahnya > 0, jadi
+        // badge itu perlu dibuat/dibuang dari sini supaya tidak pernah
+        // menampilkan "Ragu-ragu 0".
+        const wrapper = document.querySelector('[data-progress-doubtful]');
+
+        if (wrapper) {
+            wrapper.hidden = doubtful === 0;
+        }
+    }
+
+    function notifyFailure(error) {
+        const now = Date.now();
+
+        if (now - lastFailureToast < FAILURE_TOAST_INTERVAL_MS) {
+            return;
+        }
+
+        lastFailureToast = now;
+
+        Toast.danger(
+            'Some jawaban belum tersimpan. Koneksi akan dicoba lagi otomatis. '
+            + 'Jangan tutup halaman ini sebelum semua nomor soal berwarna hijau atau kuning.',
+            'Gagal menyimpan',
+        );
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Pengiriman                                                       */
+    /* ---------------------------------------------------------------- */
+
+    function nextSequence(questionId) {
+        const value = (sequences.get(questionId) ?? 0) + 1;
+
+        sequences.set(questionId, value);
+
+        return value;
+    }
+
+    /**
+     * Satu percobaan kirim, lengkap dengan retry/backoff.
+     *
+     * TIDAK pernah melempar error: pemanggil memakai rantai promise, dan
+     * promise yang menolak akan mematikan seluruh rantai untuk soal itu.
+     *
+     * @returns {Promise<{ok: boolean}>}
+     */
+    async function attempt(questionId, payload) {
+        const sequence = nextSequence(questionId);
+
+        markSaving(questionId);
+
+        for (let tryIndex = 0; tryIndex <= maxRetries; tryIndex += 1) {
+            if (closed) {
+                return { ok: false };
+            }
+
+            try {
+                const envelope = await send(config.endpoints.answer, {
+                    method: 'POST',
+                    body: {
+                        question_id: Number(questionId),
+                        // Label yang TAMPIL, bukan label asli di bank soal.
+                        // `option_map` sudah di-expand di server
+                        // (`StudentAnswer::displayOptions()`), jadi
+                        // `normalizeAnswer()` yang memetakannya kembali.
+                        answer: payload.answer,
+                        is_doubtful: payload.isDoubtful,
+                    },
+                });
+
+                /*
+                 * Hanya terapkan kalau ini masih balasan terbaru untuk soal
+                 * ini. Essay yang sedang diketik bisa punya beberapa request
+                 * dalam antrean; yang lebih baru harus menang.
+                 */
+                if (sequences.get(questionId) === sequence) {
+                    applyServerState(questionId, envelope);
+                }
+
+                return { ok: true };
+            } catch (error) {
+                if (isTerminal(error)) {
+                    // 401/403/409: halaman ini sudah tidak berguna lagi.
+                    reportTerminal(error);
+                    closed = true;
+                    onTerminal?.();
+
+                    return { ok: false, terminal: true };
+                }
+
+                if (reportRecoverable(error)) {
+                    // 422: jawabannya ditolak. Mengulangnya tidak akan
+                    // mengubah apa pun -- jangan buang kuota rate limit.
+                    clearSaving(questionId);
+
+                    return { ok: false, rejected: true };
+                }
+
+                if (!error.transient) {
+                    clearSaving(questionId);
+                    notifyFailure(error);
+
+                    return { ok: false };
+                }
+
+                if (tryIndex === maxRetries) {
+                    break;
+                }
+
+                await sleep(waitBefore(error, tryIndex));
+            }
+        }
+
+        /*
+         * Semua percobaan habis. Grid dikembalikan ke keadaan terakhir
+         * yang Dikonfirmasi server -- yang, karena tidak ada warna
+         * optimistis, memang sudah benar sejak awal.
+         */
+        clearSaving(questionId);
+        notifyFailure();
+
+        return { ok: false };
+    }
+
+    /**
+     * Terapkan jawaban yang baru saja dikonfirmasi server.
+     *
+     * Sumber kebenaran untuk `answer` di sini adalah balasan server
+     * (`envelope.answer`), bukan tebakan client: kalau server memotong
+     * atau menolak sesuatu, grid harus menampilkan keadaan yang
+     * sebenarnya.
+     */
+    function applyServerState(questionId, envelope) {
+        const answered = envelope.answer !== null && envelope.answer !== '';
+        const doubtful = Boolean(envelope.is_doubtful);
+
+        confirmed.set(questionId, {
+            answered,
+            doubtful,
+            key: payloadKey(envelope.answer, doubtful),
+        });
+
+        const block = blockOf(questionId);
+
+        if (block) {
+            block.dataset.answered = String(answered);
+            block.dataset.doubtful = String(doubtful);
+        }
+
+        clearSaving(questionId);
+        paintNav(questionId, answered, doubtful);
+        refreshProgress();
+    }
+
+    /**
+     * Masukkan payload ke rantai soal ini (aturan A).
+     *
+     * @returns {Promise<{ok: boolean}>}
+     */
+    function queue(questionId, answer, isDoubtful) {
+        const payload = { questionId, answer, isDoubtful };
+        const previous = chains.get(questionId) ?? Promise.resolve({ ok: true });
+
+        const next = previous
+            // Kegagalan sebelumnya tidak boleh memblokir rantai: siswa
+            // yang mengoreksi jawaban setelah gagal tetap harus bisa
+            // mengirimnya.
+            .catch(() => ({ ok: false }))
+            .then(() => attempt(questionId, payload));
+
+        chains.set(questionId, next);
+
+        // Bersihkan peta kalau soal ini sudah tidak ada antrean, supaya
+        // `flushPending()` tidak menunggu promise yang sudah selesai.
+        next.finally(() => {
+            if (chains.get(questionId) === next) {
+                chains.delete(questionId);
+            }
+        });
+
+        return next;
+    }
+
+    /**
+     * Kirim kalau isinya benar-benar berubah.
+     *
+     * Tanpa ini, satu klik pada radio yang sudah terpilih atau satu
+     * ketikan yang dihapus sampai kosong akan tetap menembak server.
+     *
+     * @returns {Promise<Object>|null}
+     */
+    function queueIfChanged(questionId, answer, isDoubtful) {
+        const key = payloadKey(answer, isDoubtful);
+        const previous = confirmed.get(questionId);
+
+        if (previous && previous.key === key) {
+            return null;
+        }
+
+        return queue(questionId, answer, isDoubtful);
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Penyambungan event                                               */
+    /* ---------------------------------------------------------------- */
+
+    /**
+     * Sorotan label pilihan ikut digeser saat siswa memilih, karena kelas
+     * `border-tertiary bg-tertiary/5` di-blade dirender dari database --
+     * tanpa ini, pilihan kedua akan tetap terlihat tidak aktif sampai
+     * halaman dimuat ulang.
+     */
+    function paintOptionHighlight(block, selectedLabel) {
+        block.querySelectorAll('[data-option]').forEach((option) => {
+            const active = option.dataset.label === selectedLabel;
+
+            option.classList.toggle('border-tertiary', active);
+            option.classList.toggle('bg-tertiary/5', active);
+        });
+    }
+
+    function bindChoice(block) {
+        const questionId = block.dataset.questionId;
+
+        if (!questionId || !block.querySelector('[data-option]')) {
+            return;
+        }
+
+        block.querySelectorAll('[data-option] input[type="radio"]').forEach((input) => {
+            input.addEventListener('change', () => {
+                if (!input.checked) {
+                    return;
+                }
+
+                paintOptionHighlight(block, input.value);
+                queueIfChanged(questionId, input.value, readIsDoubtful(questionId));
+            });
+        });
+    }
+
+    function bindDoubtful(block) {
+        const questionId = block.dataset.questionId;
+        const checkbox = block.querySelector('[data-doubtful]');
+
+        if (!questionId || !checkbox) {
+            return;
+        }
+
+        checkbox.addEventListener('change', () => {
+            const selected = block.querySelector('[data-option] input:checked');
+
+            queueIfChanged(questionId, selected?.value ?? null, checkbox.checked);
+        });
+    }
+
+    function bindEssay(block) {
+        const questionId = block.dataset.questionId;
+        const textarea = block.querySelector('[data-essay]');
+
+        if (!questionId || !textarea) {
+            return;
+        }
+
+        const schedule = () => {
+            window.clearTimeout(essayTimers.get(questionId));
+
+            essayPending.set(questionId, {
+                questionId,
+                answer: textarea.value,
+                isDoubtful: readIsDoubtful(questionId),
+            });
+
+            essayTimers.set(
+                questionId,
+                window.setTimeout(() => flushEssay(questionId), debounceMs),
+            );
+        };
+
+        textarea.addEventListener('input', schedule);
+
+        /*
+         * Flush saat blur. Debounce 500 ms berarti jawaban terakhir bisa
+         * saja belum terkirim ketika siswa menekan tombol soal berikutnya
+         * atau menekan Kumpulkan -- dan `flushPending()` adalah jaring
+         * pengaman, bukan pengganti. Flush di sini lebih cepat dan tidak
+         * bergantung pada siswa melakukan hal yang benar.
+         */
+        textarea.addEventListener('change', () => {
+            if (essayTimers.has(questionId)) {
+                flushEssay(questionId);
+            }
+        });
+    }
+
+    /**
+     * Kirim jawaban uraian yang masih di-debounce, sekarang juga.
+     *
+     * @param {number} questionId
+     * @param {boolean} [immediate] true untuk jalur `pagehide`
+     */
+    function flushEssay(questionId, immediate = false) {
+        window.clearTimeout(essayTimers.get(questionId));
+        essayTimers.delete(questionId);
+
+        const pending = essayPending.get(questionId);
+
+        essayPending.delete(questionId);
+
+        if (!pending) {
+            return null;
+        }
+
+        if (immediate) {
+            return send(config.endpoints.answer, {
+                method: 'POST',
+                keepalive: true,
+                body: {
+                    question_id: questionId,
+                    answer: pending.answer,
+                    is_doubtful: pending.isDoubtful,
+                },
+            }).catch(() => null);
+        }
+
+        return queueIfChanged(questionId, pending.answer, pending.isDoubtful);
+    }
+
+    function bindAll() {
+        const blocks = [...root.querySelectorAll('[data-question-block]')];
+
+        blocks.forEach((block) => {
+            const questionId = block.dataset.questionId;
+
+            if (!questionId) {
+                return;
+            }
+
+            // Seed dari keadaan yang sudah dirender server, supaya
+            // `flushPending()` dan badge progres tahu kondisi awal.
+            confirmed.set(questionId, {
+                answered: block.dataset.answered === 'true',
+                doubtful: block.dataset.doubtful === 'true',
+                key: payloadKey(
+                    block.querySelector('[data-option] input:checked')?.value
+                        ?? block.querySelector('[data-essay]')?.value
+                        ?? null,
+                    block.dataset.doubtful === 'true',
+                ),
+            });
+
+            bindChoice(block);
+            bindDoubtful(block);
+            bindEssay(block);
+        });
+    }
+
+    bindAll();
+
+    /*
+     * `pagehide` dipakai, bukan `beforeunload`, karena `beforeunload`
+     * memblokir navigasi dan memunculkan dialog konfirmasi bawaan browser
+     * -- persis kejadian yang tidak boleh terjadi di ruang ujian.
+     *
+     * `keepalive: true` membuat request boleh selesai walau dokumen sudah
+     * ditutup, jadi 500 ms terakhir mengetik tidak hilang.
+     */
+    window.addEventListener('pagehide', () => {
+        closed = true;
+        essayPending.forEach((pending, questionId) => {
+            flushEssay(questionId, true);
+        });
+    });
+
+    return {
+        /**
+         * Tuntaskan semua yang masih menggantung.
+         *
+         * Dipanggil `room.js` tepat sebelum `POST .../submit`. Mengembalikan
+         * `true` kalau semua request berhasil.
+         *
+         * @returns {Promise<boolean>}
+         */
+        async flushPending() {
+            // Essay yang masih di-debounce harusindler dulu SEBELUM antrean
+            // dibaca, supaya request yang baru dibuat ikut terhitung.
+            [...essayTimers.keys()].forEach((questionId) => {
+                flushEssay(questionId);
+            });
+
+            const pending = [...chains.values()];
+
+            if (pending.length === 0) {
+                return true;
+            }
+
+            const results = await Promise.allSettled(pending);
+
+            return results.every((result) => result.status === 'fulfilled' && result.value.ok);
+        },
+
+        /**
+         * @param {number} questionId
+         * @returns {boolean}
+         */
+        isSaving(questionId) {
+            return chains.has(Number(questionId)) || essayTimers.has(Number(questionId));
+        },
+
+        isClosed() {
+            return closed;
+        },
+    };
+}

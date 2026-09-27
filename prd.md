@@ -1,0 +1,110 @@
+# Product Requirements Document (PRD) - Ujian Digital Aman
+
+## 1. Ringkasan Proyek
+* **Nama Proyek:** Ujian Digital Aman (Computer Based Test)
+* **Tech Stack:** Laravel 13 + PHP 8.3 + MySQL + TailwindCSS + Vanilla JavaScript
+* **Konsep Aplikasi:** Platform ujian online berbasis web yang aman, responsif, dan anti-curang. Sistem memiliki 3 peran utama (Admin, Guru, Siswa), mendukung pembuatan soal interaktif termasuk import dari file Word, serta dilengkapi dengan pengawasan ujian ketat menggunakan integrasi JavaScript (deteksi tab, fullscreen) untuk mencegah kecurangan.
+
+---
+
+## 2. Fase Pengembangan & Fitur MVP
+
+### Fase 1: Pelaksanaan & Pengawasan Ujian
+**A. Ruang Ujian Siswa**
+*   **Tampilan Soal & Jawaban:** Antarmuka responsif dengan opsi penyesuaian ukuran teks (aksesibilitas).
+*   **Navigasi Nomor Soal:** Berbentuk grid interaktif dengan indikator warna (Terjawab: Hijau, Belum: Putih, Ragu-ragu: Kuning).
+*   **Timer Ujian Real-time:** Hitung mundur yang tersinkronisasi secara langsung dengan *server time*.
+*   **Tandai Ragu-Ragu:** Fitur bagi siswa untuk menandai nomor soal jika kurang yakin dengan jawabannya.
+*   **Penyimpanan Otomatis (Auto-Save):** Menyimpan jawaban siswa ke database di latar belakang menggunakan AJAX tiap kali mengubah jawaban.
+*   **Selesai Ujian:** Tombol akhiri ujian dengan modal konfirmasi ganda (mencegah klik tak sengaja).
+
+**B. Pengawasan Ujian (Anti-Cheat)**
+*   **Deteksi Pindah Tab:** Memanfaatkan *Page Visibility API* untuk menampilkan peringatan langsung jika siswa membuka tab lain.
+*   **Mode Layar Penuh Paksa:** Menggunakan *Fullscreen API* selama ujian; sistem akan menjeda ujian jika siswa keluar dari layar penuh.
+*   **Blokir Akses Curang:** Menonaktifkan klik kanan (*context menu*), *copy*, *paste*, serta *shortcut keyboard* (Ctrl+C, Ctrl+V, F12).
+*   **Auto-Submit Paksa:** Sistem otomatis mengumpulkan ujian jika batas maksimal pelanggaran (misal: 3x pindah tab) tercapai.
+
+### Fase 2: Manajemen Soal & Ujian
+**C. Import Soal Word**
+*   **Template Word Resmi:** Tombol unduh template format `.docx` terstandarisasi untuk guru.
+*   **Ekstraksi Otomatis:** Fitur unggah file yang otomatis membaca teks, pilihan ganda, dan kunci jawaban.
+*   **Pratinjau Hasil:** Halaman *preview* bagi guru sebelum menyimpan data ke database.
+*   **Sanitasi Karakter:** Pembersihan kode/style tersembunyi bawaan Word agar tampilan rapi di website.
+
+**D. Bank Soal**
+*   **Manajemen Soal (CRUD):** Editor teks kaya (*Rich Text Editor*) untuk merombak butir soal secara manual.
+*   **Media & Rumus:** Dukungan untuk menyisipkan gambar (JPG/PNG) dan *equation editor* (rumus matematika).
+*   **Kategorisasi:** Fitur pencarian dan pengelompokan berdasarkan Mata Pelajaran, Kelas, atau Bab.
+
+**E. Kelola Ujian**
+*   **Pengaturan Sesi Ujian:** Form pembuatan ujian (Nama, Deskripsi, Jadwal Mulai, Batas Akhir, Durasi dalam menit).
+*   **Pilih & Acak Soal:** Menarik soal dari bank soal, dilengkapi fitur *randomisasi* urutan soal dan posisi pilihan ganda (A/B/C/D) per siswa.
+*   **Token Dinamis:** Generate kode PIN acak 6 karakter sebagai syarat akses masuk siswa.
+
+### Fase 3: Penilaian & Pelaporan
+**F. Hasil & Rekap Nilai**
+*   **Auto-Grading:** Perhitungan nilai otomatis saat ujian berakhir (berjalan efisien di *backend*).
+*   **Detail Jawaban Siswa:** Tabel riwayat pengerjaan, menampilkan jawaban benar, salah, dan kosong.
+*   **Visibilitas Nilai:** Opsi bagi guru untuk langsung memperlihatkan atau menyembunyikan nilai dari dashboard siswa.
+*   **Ekspor Data:** Fitur unduh rekapitulasi nilai kelas ke format Excel/CSV.
+
+**G. Laporan Pelanggaran**
+*   **Daftar Indisipliner:** Tabel yang berisi daftar siswa yang terdeteksi melanggar.
+*   **Log Historis:** Pencatatan waktu (*timestamp*) spesifik dan jenis pelanggaran (misal: "08:15:02 - Tab kehilangan fokus").
+*   **Visualisasi:** Dashboard analitik tingkat kecurangan per sesi ujian.
+
+### Fase 4: Administrasi Sistem
+**H. Akun & Hak Akses**
+*   **Autentikasi & RBAC:** Sistem login aman dengan *Role-Based Access Control* (Admin, Guru, Siswa).
+*   **Kelola Pengguna:** Dasbor admin untuk menambah, mengedit, atau me-reset kata sandi pengguna.
+*   **Impor Masal:** Fitur unggah ribuan data akun siswa sekaligus menggunakan file Excel/CSV.
+
+---
+
+## 3. Struktur Database (Skema Inti)
+*   `users`: id, name, username/nis, email, password, role, timestamps
+*   `subjects`: id, name, timestamps
+*   `questions`: id, subject_id, text, image, options_json, correct_answer, timestamps
+*   `exams`: id, title, subject_id, duration_minutes, start_time, end_time, token, random_questions, random_options, timestamps
+*   `exam_questions`: id, exam_id, question_id
+*   `exam_sessions`: id, exam_id, user_id, start_time, end_time, status, score, timestamps
+*   `student_answers`: id, session_id, question_id, answer, is_doubtful, timestamps
+*   `violations`: id, session_id, violation_type, timestamp, description
+
+---
+
+## 4. Arsitektur & Logika Sistem
+
+*   **Validasi Waktu Server:** Sisa durasi ujian dikalkulasi dari *backend* (`start_time` di `exam_sessions` ditambah `duration_minutes`). Sistem *countdown* JavaScript di *frontend* harus melakukan sinkronisasi dengan server secara berkala untuk mencegah manipulasi waktu via *Inspect Element*.
+*   **API & Middleware:** 
+    *   Middleware khusus mengecek token ujian dan jendela waktu pengerjaan.
+    *   Semua endpoint API ujian (auto-save, log pelanggaran) dilindungi CSRF dan Rate Limiting.
+*   **Logika Auto-Save:** Aplikasi menggunakan *Axios/Fetch* untuk mengirimkan jawaban tiap kali ada perubahan (*on-change event*). 
+*   **UI/UX:** Menggunakan *TailwindCSS* dipadukan dengan *SweetAlert2* atau komponen *Toast* bawaan untuk notifikasi aksi tanpa mengganggu fokus ujian siswa.
+
+---
+
+## 5. Instruksi Penyiapan Lingkungan (Deployment)
+
+Setelah kode siap, jalankan aplikasi secara lokal dengan perintah berikut:
+
+```bash
+# 1. Install dependencies backend dan frontend
+composer install
+npm install && npm run build
+
+# 2. Setup Environment
+cp .env.example .env
+php artisan key:generate
+
+# 3. Konfigurasi Database di file .env, lalu jalankan Migrasi
+php artisan migrate
+
+# 4. Jalankan Seeder (Buat akun Admin default & Subject contoh)
+php artisan db:seed
+
+# 5. Link direktori storage untuk penyimpanan gambar soal
+php artisan storage:link
+
+# 6. Jalankan Local Server
+php artisan serve

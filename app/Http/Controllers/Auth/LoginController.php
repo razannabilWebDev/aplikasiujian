@@ -1,0 +1,57 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Auth;
+
+use App\Enums\UserRole;
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Auth\LoginRequest;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
+
+class LoginController extends Controller
+{
+    public function create(): View
+    {
+        return view('auth.login');
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    public function store(LoginRequest $request): RedirectResponse
+    {
+        $request->authenticate();
+
+        // Cegah session fixation: id sesi di-regenerate setelah login berhasil.
+        $request->session()->regenerate();
+
+        return redirect()->intended($this->homeFor($request));
+    }
+
+    public function destroy(Request $request): RedirectResponse
+    {
+        Auth::guard('web')->logout();
+
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return redirect()->route('login');
+    }
+
+    /**
+     * Tujuan setelah login bergantung pada peran pengguna.
+     */
+    private function homeFor(Request $request): string
+    {
+        $user = $request->user();
+
+        return $user->role === UserRole::Siswa
+            ? route('student.dashboard')
+            : route('dashboard');
+    }
+}

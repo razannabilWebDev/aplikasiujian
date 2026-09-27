@@ -1,0 +1,172 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\Exam\EntryController as ExamEntryController;
+use App\Http\Controllers\Exam\RoomController as ExamRoomController;
+use App\Http\Controllers\Exam\SessionController as ExamSessionController;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
+
+/*
+|--------------------------------------------------------------------------
+| Rute Aplikasi — Ujian Digital Aman
+|--------------------------------------------------------------------------
+| Pengatasan akses memakai Gate/Policy (app/Policies) + middleware `role:`.
+| Lihat skills/laravel_rbac.md.
+*/
+
+Route::get('/', function (Request $request) {
+    if (! $request->user()) {
+        return redirect()->route('login');
+    }
+
+    return $request->user()->isSiswa()
+        ? redirect()->route('student.dashboard')
+        : redirect()->route('dashboard');
+})->name('home');
+
+/*
+|--------------------------------------------------------------------------
+| Auth
+|--------------------------------------------------------------------------
+*/
+Route::middleware('guest')->group(function (): void {
+    Route::get('login', [LoginController::class, 'create'])->name('login');
+    Route::post('login', [LoginController::class, 'store'])->name('login.store');
+});
+
+/*
+|--------------------------------------------------------------------------
+| Area ter-autentikasi
+|--------------------------------------------------------------------------
+*/
+Route::middleware('auth')->group(function (): void {
+    Route::post('logout', [LoginController::class, 'destroy'])->name('logout');
+
+    // Admin & Guru
+    Route::middleware('role:admin,guru')->group(function (): void {
+        Route::get('dashboard', [DashboardController::class, 'index'])->name('dashboard');
+    });
+
+    // Siswa
+    Route::middleware('role:siswa')->group(function (): void {
+        Route::get('student/dashboard', [DashboardController::class, 'student'])
+            ->name('student.dashboard');
+
+        /*
+         * Daftar ujian + pintu masuk token (PRD § 2E).
+         *
+         * `throttle:10,1` pada POST start: token 6 karakter memang punya
+         * ruang tebakan besar, jadi tanpa batas ini satu siswa bisa memindai
+         * seluruh ruang token dalam satu sesi. Batasnya per pengguna
+         * (bukan per IP) supaya satu ruang komputer yang dipakai banyak
+         * siswa tidak saling menjatuhkan.
+         */
+        Route::get('student/exams', [ExamEntryController::class, 'index'])
+            ->name('student.exams');
+
+        Route::post('student/exams/start', [ExamEntryController::class, 'start'])
+            ->middleware('throttle:10,1')
+            ->name('student.exams.start');
+    });
+
+    /*
+    |----------------------------------------------------------------------
+    | Ruang Ujian — endpoint JSON untuk siswa (PRD Fase 1 § 2A/§ 2B)
+    |----------------------------------------------------------------------
+    | Sengaja ditaruh DI DALAM grup `web`, bukan di `routes/api.php`.
+    |
+    | Alasannya PRD § 4: "Semua endpoint API ujian (auto-save, log
+    | pelanggaran) dilindungi CSRF dan Rate Limiting". Proteksi CSRF hanya
+    | ada di middleware group `web`; kalau endpoint pindah ke grup `api`,
+    | session auth DAN CSRF ikut hilang. Group `api` memang tanpa state,
+    | sedangkan ruang ujian justru sangat stateful (sesi, deadline, counter
+    | pelanggaran).
+    |
+    | Route dengan prefix `api/` tetap dibalas JSON otomatis karena
+    | `shouldRenderJsonWhen()` di bootstrap/app.php sudah mengecek
+    | `$request->is('api/*')`.
+    |
+    | `exam.active` menangani kepemilikan sesi, status, dan sisa waktu --
+    | Policy `join` saja tidak cukup karena ketiganya berubah terus.
+    */
+    Route::middleware(['role:siswa', 'exam.active'])
+        ->prefix('api/exam')
+        ->group(function (): void {
+            Route::get('session/{session}/heartbeat', [ExamSessionController::class, 'heartbeat'])
+                ->middleware('throttle:exam-poll')
+                ->name('exam.heartbeat');
+
+            Route::post('session/{session}/answer', [ExamSessionController::class, 'answer'])
+                ->middleware('throttle:exam-autosave')
+                ->name('exam.answer');
+
+            Route::post('session/{session}/violation', [ExamSessionController::class, 'violation'])
+                ->middleware('throttle:exam-poll')
+                ->name('exam.violation');
+
+            Route::post('session/{session}/submit', [ExamSessionController::class, 'submit'])
+                ->middleware('throttle:exam-autosave')
+                ->name('exam.submit');
+        });
+
+    /*
+    |----------------------------------------------------------------------
+    | Ruang ujian — halaman HTML
+    |----------------------------------------------------------------------
+    | Pakai middleware `exam.active` yang SAMA dengan endpoint JSON di atas.
+    | Satu gerbang untuk dua bentuk request: HTML maupun fetch(), supaya
+    | tidak ada halaman ruang ujian yang bisa dibuka untuk sesi milik
+    | orang lain, sudah final, atau sudah lewat waktunya.
+    |
+    | Middleware itu membalas JSON untuk `api/*` dan redirect + flash
+    | message untuk HTML, jadi siswa yang telat masuk tidak terjebak di
+    | halaman error Laravel.
+    */
+    Route::middleware(['role:siswa', 'exam.active'])
+        ->prefix('exam/session')
+        ->group(function (): void {
+            Route::get('{session}', [ExamRoomController::class, 'show'])
+                ->name('exam.room');
+        });
+
+    /*
+    |----------------------------------------------------------------------
+    | Rute modul (implementasi penuh menyusul di Fase 1-4 PRD).
+    | Rutenya didaftarkan sekarang agar RBAC bisa diuji dan menu navigasi
+    | tidak menghasilkan 404. Catatan: seluruhnya baru merender halaman
+    | "fitur sedang dibangun".
+    |----------------------------------------------------------------------
+    */
+    Route::middleware('role:admin')->group(function (): void {
+        Route::view('users', 'coming-soon', [
+            'title' => 'Kelola Pengguna',
+            'phase' => 'Fase 4 (PRD) - Administrasi Sistem',
+        ])->name('users.index');
+    });
+
+    Route::middleware('role:admin,guru')->group(function (): void {
+        Route::view('subjects', 'coming-soon', [
+            'title' => 'Mata Pelajaran',
+            'phase' => 'Fase 2 (PRD) - Manajemen Soal & Ujian',
+        ])->name('subjects.index');
+
+        Route::view('questions', 'coming-soon', [
+            'title' => 'Bank Soal',
+            'phase' => 'Fase 2 (PRD) - Manajemen Soal & Ujian',
+        ])->name('questions.index');
+
+        Route::view('exams', 'coming-soon', [
+            'title' => 'Kelola Ujian',
+            'phase' => 'Fase 2 (PRD) - Manajemen Soal & Ujian',
+        ])->name('exams.index');
+
+        Route::view('reports', 'coming-soon', [
+            'title' => 'Rekap Nilai & Pelanggaran',
+            'phase' => 'Fase 3 (PRD) - Penilaian & Pelaporan',
+        ])->name('reports.index');
+    });
+});

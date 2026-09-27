@@ -1,0 +1,84 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Enums;
+
+/**
+ * Jenis pelanggaran yang dilaporkan dari ruang ujian (PRD § 2B & 3G).
+ *
+ * Bobot `weight` membagi dua kelompok yang TIDAK boleh dicampur:
+ *
+ *  - Bobot 0 (blokir ringan, sub-tahap 1B3a): klik kanan, copy, cut, paste,
+ *    dan penyorotan teks. Semuanya dicegah total di sisi client dan hanya
+ *    dicatat di log. TIDAK PERNAH menaikkan `violation_count`.
+ *  - Bobot 1 (deteksi, sub-tahap 1B3b): pindah tab, keluar layar penuh,
+ *    membuka alat pengembang, dan jendela kehilangan fokus. Semuanya tidak
+ *    bisa dicegah -- hanya bisa diamati -- jadi bobotnya 1.
+ *
+ * Auto-submit 3-strike sudah DIMATIKAN (lihat
+ * `ExamSessionService::logViolation()`): tidak ada lagi kondisi apa pun
+ * yang menutup sesi karena pelanggaran. Yang tersisa hanyalah
+ * `deadline` habis dan client diam terlalu lama (sub-tahap 1C).
+ */
+enum ViolationType: string
+{
+    case TabSwitch = 'tab_switch';
+    case FullscreenExit = 'fullscreen_exit';
+    case RightClick = 'right_click';
+    case Copy = 'copy';
+    case TextCut = 'text_cut';
+    case Paste = 'paste';
+    case SelectionBlocked = 'selection_blocked';
+    case Devtools = 'devtools';
+    case WindowBlur = 'window_blur';
+
+    public function label(): string
+    {
+        return match ($this) {
+            self::TabSwitch => 'Pindah Tab',
+            self::FullscreenExit => 'Keluar Layar Penuh',
+            self::RightClick => 'Klik Kanan',
+            self::Copy => 'Copy',
+            self::TextCut => 'Memotong Teks',
+            self::Paste => 'Paste',
+            self::SelectionBlocked => 'Menyorot Teks',
+            self::Devtools => 'Alat Pengembang',
+            self::WindowBlur => 'Jendela Kehilangan Fokus',
+        };
+    }
+
+    /**
+     * Bobot pelanggaran terhadap `exam_sessions.violation_count`.
+     *
+     * Bobot 0 TIDAK berarti "tidak dicatat" -- barisnya tetap tersimpan di
+     * tabel `violations` supaya pengawas bisa reviewingnya di Fase 3.
+     */
+    public function weight(): int
+    {
+        return match ($this) {
+            self::TabSwitch, self::FullscreenExit, self::WindowBlur, self::Devtools => 1,
+            self::RightClick, self::Copy, self::TextCut, self::Paste, self::SelectionBlocked => 0,
+        };
+    }
+
+    /**
+     * Pelanggaran berbobot 0 tidak menambah `violation_count`.
+     *
+     * Sisa method ini (`countsTowardLimit()`) sengaja diturunkan
+     * dari `weight()` dan bukan punya daftar sendiri, supaya tidak pernah
+     * ada jenis yang masuk `weight() => 0` tapi masih ikut menambah counter.
+     */
+    public function countsTowardLimit(): bool
+    {
+        return $this->weight() > 0;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public static function values(): array
+    {
+        return array_column(self::cases(), 'value');
+    }
+}
