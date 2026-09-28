@@ -142,9 +142,11 @@ final class WordQuestionParser
 
         $section->addTitle('TEMPLATE SOAL — Ujian Digital Aman');
         $section->addText('Tulis butir soal dengan format berikut:');
-        $section->addText('- Nomor soal: awali dengan angka lalu titik, misal "1. Teks soal"');
-        $section->addText('- Opsi pilihan ganda: awali dengan huruf lalu titik, misal "A. opsi pertama". Soal tanpa opsi otomatis menjadi Uraian.');
-        $section->addText('- Kunci jawaban: tulis di akhir dokumen, misal "Kunci Jawaban: B".');
+        $section->addText('- Nomor soal: awali dengan angka lalu titik, misal "1. Teks soal".');
+        $section->addText('- Opsi pilihan ganda: awali dengan huruf lalu titik, misal "A. opsi pertama" (huruf A–E). Soal tanpa opsi otomatis menjadi Uraian.');
+        $section->addText('- Kunci jawaban: tulis di dalam blok soalnya, misal "Kunci Jawaban: B", atau sekaligus di akhir dokumen urut sesuai nomor soal, misal "Kunci Jawaban: B, C".');
+        $section->addText('- Soal bergambar: sisipkan gambar di dalam blok soal (di bawah teks soal, di antara opsi, atau di dalam tabel). Gambar pertama tiap soal yang disimpan; gambar berikutnya diabaikan.');
+        $section->addText('- Batas unggah: maksimal 100 soal per berkas, berkas maksimal 5 MB (.docx).');
         $section->addText('- Satu soal = satu paragraf nomor diikuti opsi-opsinya. Di antara soal boleh diberi baris kosong.');
         $section->addTextBreak();
 
@@ -159,14 +161,46 @@ final class WordQuestionParser
         $section->addText('D. 112');
         $section->addTextBreak();
 
+        // Contoh PG bergambar: gambar di sisipkan tepat setelah teks soal,
+        // lalu opsi menyusul. Parser menempelkan gambar pertama ke butir ini.
+        $imageRun = $section->addTextRun();
+        $imageRun->addText('2. ');
+        $imageRun->addText('Perhatikan gambar segitiga berikut! Jika alasnya 6 cm dan tingginya 4 cm, berapakah luasnya?', ['bold' => true]);
+        $section->addImage($this->templateImagePath(), ['width' => 128, 'height' => 96]);
+        $section->addText('A. 10 cm²');
+        $section->addText('B. 11 cm²');
+        $section->addText('C. 12 cm²');
+        $section->addText('D. 24 cm²');
+        $section->addTextBreak();
+
         $essayRun = $section->addTextRun();
-        $essayRun->addText('2. ');
+        $essayRun->addText('3. ');
         $essayRun->addText('Jelaskan proses fotosintesis secara singkat.', ['bold' => true]);
         $section->addTextBreak();
 
-        $section->addText('Kunci Jawaban: B');
+        $essayRun = $section->addTextRun();
+        $essayRun->addText('4. ');
+        $essayRun->addText('Sebutkan tiga contoh perubahan wujud benda beserta contoh kegiatannya.', ['bold' => true]);
+        $section->addTextBreak();
+
+        $section->addText('Kunci Jawaban: B, C');
 
         return $phpWord;
+    }
+
+    /**
+     * Aset contoh gambar untuk template baku (dibaca langsung dari disk,
+     * tidak perlu `ext-gd` karena PhpWord menyalin byte-nya ke dalam .docx).
+     */
+    private function templateImagePath(): string
+    {
+        $path = resource_path('images/template/segitiga.png');
+
+        if (! is_file($path)) {
+            throw new RuntimeException('Aset gambar template tidak ditemukan: '.$path);
+        }
+
+        return $path;
     }
 
     private function loadDocument(string $docxPath): PhpWord
