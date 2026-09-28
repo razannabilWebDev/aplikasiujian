@@ -12,13 +12,24 @@
 <x-layouts.app title="Ujian Tersedia"
                subtitle="Masukkan kode token yang diberikan pengawas untuk masuk ruang ujian.">
     <div class="grid gap-6 lg:grid-cols-3">
-        {{-- Kartu masuk token --}}
-        <x-card class="lg:col-span-1">
-            <h2 class="text-base font-semibold">Masuk Ujian</h2>
+        {{-- Kartu masuk token (DESIGN_SYSTEM.md § 9). Logan keamanan diletakkan
+             di bagian atas kartu; angka jatah pelanggaran sengaja tidak ada
+             (Catatan Teknis № 25). --}}
+        <x-card class="lg:col-span-1 overflow-hidden p-0">
+            <div class="bg-brand px-6 py-4 text-white">
+                <h2 class="flex items-center gap-2 text-base font-semibold">
+                    <x-icon name="lock" class="h-5 w-5" />
+                    Masuk Ujian
+                </h2>
+                <p class="mt-1 text-caption text-white/70">
+                    Token diberikan pengawas di depan kelas
+                </p>
+            </div>
 
+            <div class="p-6">
             <form method="POST"
                   action="{{ route('student.exams.start') }}"
-                  class="mt-4 space-y-3"
+                  class="space-y-3"
                   autocomplete="off">
                 @csrf
 
@@ -36,14 +47,22 @@
                          input-class="text-center font-mono text-lg uppercase tracking-[0.35em]" />
 
                 <div class="w-full">
-                    <x-button type="submit">Masuk Ruang Ujian</x-button>
+                    <x-button type="submit" class="w-full">Masuk Ruang Ujian</x-button>
                 </div>
             </form>
 
             <p class="mt-4 text-label text-secondary">
-                Token diberikan pengawas di depan kelas. Waktu mulai dihitung sejak
-                Anda menekan tombol di atas dan tidak dapat diulang.
+                Waktu mulai dihitung sejak Anda menekan tombol di atas dan
+                tidak dapat diulang.
             </p>
+
+            <div class="mt-4 border-t border-line pt-4">
+                <p class="text-caption text-secondary">
+                    Jawaban tersimpan otomatis, kunci tidak pernah ditampilkan,
+                    dan pengumpulan selalu lewat konfirmasi ganda.
+                </p>
+            </div>
+            </div>
         </x-card>
 
         {{-- Daftar ujian terbuka (informatif) --}}
@@ -114,7 +133,7 @@
                                     </p>
                                 </div>
 
-                                <x-badge :variant="$item->status->isActive() ? 'tertiary' : 'neutral'">
+                                <x-badge :variant="$item->status->isActive() ? 'info' : 'neutral'">
                                     {{ $item->status->label() }}
                                 </x-badge>
                             </li>

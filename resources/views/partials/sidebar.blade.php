@@ -1,25 +1,55 @@
 {{--
-  Sidebar dasbor. Menu difilter lewat direktif @role (AppServiceProvider)
-  agar isi menu konsisten dengan aturan RBAC di routes/web.php.
+  Sidebar dasbor — DESIGN_SYSTEM.md § 4.
+
+  Latar NAVY brand, logo di atas, navigasi vertikal, identitas pengguna,
+  dan keluar di BAWAH. Gugus menu dikelompokkan agar hierarki (Utama ·
+  Manajemen · Pengawasan · Akun) mudah dipindai, dan setiap entri tetap
+  difilter lewat direktif @role agar isi menu konsisten dengan aturan
+  RBAC di routes/web.php.
+
+  Logout sengaja dipindah ke sini (dari topbar) karena DESIGN_SYSTEM.md
+  § 4 menempatkan Log Out di bagian bawah sidebar.
+
+  Perilaku mobile (drawer) diatur oleh `resources/js/sidebar.js`:
+  tombol hamburgernya ada di `partials/topbar.blade.php`, sidebar ini
+  sendiri hanya ikut di-toggle kelas transform-nya.
 --}}
 @php
     $user = auth()->user();
 @endphp
 
-<aside class="hidden w-64 shrink-0 flex-col border-r border-line bg-surface lg:flex">
-    <div class="flex h-16 items-center gap-2.5 border-b border-line px-6">
-        <span class="flex h-8 w-8 items-center justify-center rounded-md bg-tertiary text-sm font-bold text-white">U</span>
-        <span class="truncate text-sm font-semibold">{{ config('app.name') }}</span>
+<aside id="app-sidebar"
+       class="fixed inset-y-0 left-0 z-50 w-64 -translate-x-full flex-col bg-brand text-white shadow-xl transition-transform duration-200 lg:static lg:z-auto lg:shrink-0 lg:translate-x-0 lg:shadow-none"
+       data-sidebar aria-label="Navigasi utama">
+    <div class="flex h-16 items-center gap-2.5 border-b border-white/10 px-6">
+        <span class="flex h-9 w-9 items-center justify-center rounded-md bg-white/15 text-sm font-bold">
+            E
+        </span>
+        <span class="truncate text-sm font-semibold text-white">EduLock</span>
     </div>
 
     <nav class="flex-1 space-y-1 overflow-y-auto p-4 text-sm">
+        {{-- UTAMA --}}
         @role('admin,guru')
+            <p class="mb-2 px-3 text-caption font-semibold uppercase tracking-wider text-white/40">Utama</p>
+
             <x-menu-link :href="route('dashboard')" :active="request()->routeIs('dashboard')">
                 <x-icon name="dashboard" /> Dasbor
             </x-menu-link>
         @endrole
 
+        @role('siswa')
+            <p class="mb-2 px-3 text-caption font-semibold uppercase tracking-wider text-white/40">Utama</p>
+
+            <x-menu-link :href="route('student.dashboard')" :active="request()->routeIs('student.*')">
+                <x-icon name="dashboard" /> Dasbor
+            </x-menu-link>
+        @endrole
+
+        {{-- MANAJEMEN --}}
         @role('admin,guru')
+            <p class="mb-2 mt-6 px-3 text-caption font-semibold uppercase tracking-wider text-white/40">Manajemen</p>
+
             <x-menu-link :href="route('subjects.index')" :active="request()->routeIs('subjects.*')">
                 <x-icon name="subject" /> Mata Pelajaran
             </x-menu-link>
@@ -39,22 +69,28 @@
             </x-menu-link>
         @endrole
 
+        {{-- PENGAWASAN --}}
         @role('admin,guru')
-            <x-menu-link :href="route('reports.index')" :active="request()->routeIs('reports.*')">
-                <x-icon name="report" /> Rekap & Pelanggaran
-            </x-menu-link>
-        @endrole
+            <p class="mb-2 mt-6 px-3 text-caption font-semibold uppercase tracking-wider text-white/40">Pengawasan</p>
 
-        @role('siswa')
-            <x-menu-link :href="route('student.dashboard')" :active="request()->routeIs('student.*')">
-                <x-icon name="dashboard" /> Dasbor
+            <x-menu-link :href="route('reports.index')" :active="request()->routeIs('reports.*')">
+                <x-icon name="report" /> Rekap &amp; Pelanggaran
             </x-menu-link>
         @endrole
     </nav>
 
-    <div class="border-t border-line p-4 text-label text-secondary">
-        <p>Masuk sebagai</p>
-        <p class="mt-0.5 font-semibold text-primary">{{ $user?->name }}</p>
-        <p>{{ $user?->role->label() }}@if ($user?->class_name) · {{ $user->class_name }}@endif</p>
+    {{-- Identitas pengguna + keluar (DESIGN_SYSTEM.md § 4) --}}
+    <div class="border-t border-white/10 p-4">
+        <p class="text-caption text-white/50">Masuk sebagai</p>
+        <p class="mt-0.5 truncate font-semibold text-white">{{ $user?->name }}</p>
+        <p class="text-caption text-white/60">{{ $user?->role->label() }}@if ($user?->class_name) · {{ $user->class_name }}@endif</p>
+
+        <form method="POST" action="{{ route('logout') }}" class="mt-4">
+            @csrf
+            <button type="submit"
+                    class="flex w-full items-center gap-3 rounded-md border-l-2 border-transparent px-3 py-2.5 text-sm font-medium text-white/60 transition-colors hover:bg-white/5 hover:text-white">
+                <x-icon name="logout" /> Log Out
+            </button>
+        </form>
     </div>
 </aside>

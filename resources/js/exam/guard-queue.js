@@ -1,5 +1,5 @@
 /**
- * Antrean laporan pelanggaran untuk ruang ujian (sub-tahap 1B3a).
+ * Antrean laporan pelanggaran untuk ruang ujian (sub-tahap 1B3a + 1B3b).
  *
  * Sengaja dipisah dari `guard.js` dan TIDAK punya satu pun import, dengan
  * alasan yang sama seperti `backoff.js`: Node ESM hanya bisa menguji berkas
@@ -20,9 +20,10 @@
  * anggaran riil untuk log pelanggaran hanya sekitar 27 per menit.
  *
  * Throttle per-jenis (1 log per jenis per 3 detik) TIDAK cukup: dengan
- * lima jenis, siswa yang menahan klik kanan bisa menghasilkan 5 x 20 =
- * 100 request per menit, dan limiter akan membuang sebagian besar
- * secara diam-diam. Worse, heartbeat ikut terpangkas -- dan heartbeat
+ * sembilan jenis, siswa yang menahan klik kanan bisa menghasilkan 9 x 20 =
+ * 180 request per menit, dan limiter akan membuang sebagian besar
+ * secara diam-diam.
+ * Worse, heartbeat ikut terpangkas -- dan heartbeat
  * yang terputus berarti `last_heartbeat_at` basi, yang pada sub-tahap 1C
  * justru menutup sesi karena siswa dianggap diam. Jadi guard yang
  * ceroboh bisa menutup ujian yang sedang dikerjakan dengan benar.
@@ -44,11 +45,20 @@ export const DEFAULT_THROTTLE_MS = 3000;
 /**
  * Batas jenis yang boleh keluar dari satu `drain()`.
  *
- * Saat 1B3a hanya ada lima jenis, jadi angka ini belum pernah menyentuh
- * -- tapi `drain()` berjalan di jalur yang tidak ada jeda dan tidak ada
- * retry, jadi pembatasnya tetap ditulis sekarang. Naikkan hanya kalau
- * `ViolationType` benar-benar bertambah dan kuota rate limiter ikut
- * dinaikkan.
+ * `ViolationType` kini berisi 9 jenis (5 blokir 1B3a + 4 deteksi 1B3b),
+ * tapi cap ini sengaja TETAP 5 karena kuota rate limiter `exam-poll`
+ * (30/menit, dibagi heartbeat 3/menit) tidak ikut dinaikkan. Hitungan
+ * terburuk: 20/menit (jeda global 3 detik) + 3 heartbeat = 23, sehingga
+ * headroom untuk burst `drain()` hanya sekitar 7 -- cap 9 akan
+ * menghasilkan maks 32/menit, limiter membuang sebagian, dan yang
+ * terbuang bisa jadi heartbeat → sub-tahap 1C menutup sesi yang
+ * sedang dikerjakan dengan benar.
+ *
+ * Konsekuensi cap 5: pada kasus ekstrem (9 jenis semuanya tertunda saat
+ * halaman ditutup), 4 jenis paling akhir dibuang. Ini diterima: jalur
+ * normal throttle memastikan tiap jenis terkirim dalam 3 detik, jadi
+ * sisa yang menumpuk saat tutup hanyalah kejadian di detik-detik
+ * terakhir. Naikkan cap ini HANYA bersamaan dengan naiknya kuota limiter.
  */
 export const MAX_DRAIN_PER_FLUSH = 5;
 

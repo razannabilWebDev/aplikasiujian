@@ -2,7 +2,9 @@
   Wadah notifikasi. Isi dirender sepenuhnya oleh resources/js/toast.js
   (Vanilla JS, tanpa SweetAlert2 sesuai batasan library).
 
-  Varian warna mengikuti design.md: Success Hijau, Warning Kuning, Danger Merah.
+  Palet warna mengikuti DESIGN_SYSTEM.md § 18: hijau = sukses, amber =
+  perhatian, merah = kritis, biru = informasional. Teks selalu ikut, tidak
+  pernah warna saja.
 --}}
 @props([
     'position' => 'bottom-right',

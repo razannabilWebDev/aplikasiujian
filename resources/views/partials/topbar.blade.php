@@ -2,17 +2,39 @@
     $user = auth()->user();
 @endphp
 
-<header class="flex h-16 items-center justify-between gap-4 border-b border-line px-6 lg:px-10">
-    {{-- Judul breadcrumb sederhana --}}
-    <div class="min-w-0">
+<header class="flex h-16 items-center justify-between gap-4 border-b border-line bg-neutral px-4 lg:px-10">
+    {{-- Breadcrumb + identitas pengguna --}}
+    <div class="flex min-w-0 items-center gap-3">
+        {{-- Tombol hamburger: hanya muncul di bawah `lg`, membuka drawer
+             sidebar (lihat `resources/js/sidebar.js`). --}}
+        <button type="button"
+                data-sidebar-toggle
+                class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-secondary transition-colors hover:bg-muted hover:text-primary lg:hidden"
+                aria-label="Buka menu navigasi"
+                aria-expanded="false"
+                aria-controls="app-sidebar">
+            <x-icon name="menu" />
+        </button>
+
         <p class="truncate text-sm font-semibold">{{ $user?->role->label() }}</p>
     </div>
 
     <div class="flex items-center gap-2">
-        {{-- Toggle tema gelap (design.md: Dark Mode Inversion) --}}
+        {{-- Identitas pengguna (DESIGN_SYSTEM.md § 4 — topbar): nama + peran. --}}
+        <div class="hidden items-center gap-2.5 rounded-md px-2 py-1 sm:flex">
+            <span class="flex h-8 w-8 items-center justify-center rounded-md bg-brand/10 text-sm font-bold text-brand-ink">
+                {{ mb_strtoupper(mb_substr($user?->name ?? '?', 0, 1)) }}
+            </span>
+            <div class="leading-tight">
+                <p class="text-sm font-semibold">{{ $user?->name }}</p>
+                <p class="text-caption text-secondary">{{ $user?->class_name ?: $user?->role->label() }}</p>
+            </div>
+        </div>
+        {{-- Toggle tema gelap (DESIGN_SYSTEM.md § 24; perilaku dari
+             resources/js/theme.js, token dark di resources/css/app.css) --}}
         <button type="button"
                 data-theme-toggle
-                class="flex h-9 w-9 items-center justify-center rounded-md text-secondary transition-colors hover:bg-surface hover:text-primary"
+                class="flex h-9 w-9 items-center justify-center rounded-md text-secondary transition-colors hover:bg-muted hover:text-primary"
                 aria-label="Ganti mode terang/gelap">
             <svg data-icon="light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
                  stroke-linecap="round" aria-hidden="true" class="h-5 w-5">
@@ -24,17 +46,5 @@
                 <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>
             </svg>
         </button>
-
-        <form method="POST" action="{{ route('logout') }}">
-            @csrf
-            <button type="submit"
-                    class="flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium text-secondary transition-colors hover:bg-surface hover:text-primary">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
-                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-5 w-5">
-                    <path d="M15 17l5-5-5-5M20 12H9M12 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h6"/>
-                </svg>
-                Keluar
-            </button>
-        </form>
     </div>
 </header>

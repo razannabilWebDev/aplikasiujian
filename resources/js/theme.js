@@ -1,5 +1,5 @@
 /**
- * Toggle mode gelap — design.md "Dark Mode Inversion".
+ * Toggle mode gelap — DESIGN_SYSTEM.md § dark mode ("Dark Mode Inversion").
  *
  * Tema disimpan di localStorage. Skrip yang menerapkan class `.dark` sudah
  * di-inline di <head> tiap layout supaya tidak ada flash warna putih.

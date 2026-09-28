@@ -8,14 +8,14 @@
         <x-alert variant="warning" title="Ujian sedang berjalan">
             Anda masih memiliki <strong>{{ $ongoingCount }}</strong> sesi ujian
             yang belum selesai. Lanjutkan dari halaman
-            <a href="{{ route('student.exams') }}" class="font-semibold text-tertiary hover:underline">
+            <a href="{{ route('student.exams') }}" class="font-semibold text-info hover:underline">
                 Ujian Tersedia
             </a>.
         </x-alert>
     @else
         <x-alert variant="info" title="Siap mengikuti ujian">
             Saat pengawas membagikan kode token, buka halaman
-            <a href="{{ route('student.exams') }}" class="font-semibold text-tertiary hover:underline">
+            <a href="{{ route('student.exams') }}" class="font-semibold text-info hover:underline">
                 Ujian Tersedia
             </a>
             untuk memasukkan token tersebut.
@@ -36,7 +36,7 @@
       yang layak tampil sebelum auto-grading ada.
     --}}
     <div class="mt-6 grid gap-6 sm:grid-cols-2">
-        <x-stat label="Rata-rata Nilai" :value="$averageScore !== null ? $averageScore : '—'" hint="Ditentukan guru (Fase 3)" :tone="$averageScore !== null ? 'tertiary' : 'neutral'" />
-        <x-stat label="Riwayat Terakhir" value="Lihat detail" hint="Halaman Ujian Tersedia → Riwayat Ujian Saya" tone="tertiary" />
+        <x-stat label="Rata-rata Nilai" :value="$averageScore !== null ? $averageScore : '—'" hint="Ditentukan guru (Fase 3)" :tone="$averageScore !== null ? 'info' : 'neutral'" />
+        <x-stat label="Riwayat Terakhir" value="Lihat detail" hint="Halaman Ujian Tersedia → Riwayat Ujian Saya" tone="info" />
     </div>
 </x-layouts.app>

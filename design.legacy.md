@@ -1,3 +1,24 @@
+<!--
+  ═══════════════════════════════════════════════════════════════════════
+  ARSIP — DOKUMEN TIDAK LAGI DIPAKAI.
+
+  Dokumen ini digantikan oleh `DESIGN_SYSTEM.md` (EduLock CBT System,
+  referensi Figma navy). Jangan jadikan nilai di sini sebagai sumber
+  kebenaran: semua token warna, tipografi, radius, dan komponen sekarang
+  hanya boleh dibaca dari `DESIGN_SYSTEM.md` dan diimplementasikan lewat
+  `resources/css/app.css`.
+
+  Yang berubah dari versi ini:
+    - accent `tertiary` (#3B82F6) → `info` (tetap biru, peran bergeser
+      dari CTA menjadi informasional)
+    - CTA utama → navy brand (#203F8F); `surface` (#F3F4F6) → `muted`
+    - `bg-surface` tidak lagi menjadi token (putih = `neutral`)
+    - kontras teks naik: `primary` text = #1F2937 (bukan #111827)
+
+  Isi file asli tetap dibiarkan utuh di bawah banner ini untuk jejak
+  sejarah. Lihat Catatan Teknis № 27 di `tasklist.md`.
+  ═══════════════════════════════════════════════════════════════════════
+-->
 ---
 version: 1.0.0
 name: CBT SMA Minimalist

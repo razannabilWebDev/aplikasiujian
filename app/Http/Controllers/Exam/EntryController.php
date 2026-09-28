@@ -35,6 +35,17 @@ class EntryController extends Controller
         $student = $request->user();
 
         /*
+         * Lazy enforcement sub-tahap 1C: tutup sesi "diam" yang basi
+         * (milik siswa mana pun) sebelum daftar ujian dirender. Command
+         * terjadwal `exam:enforce-idle` tetap penutup utama; pemanggilan
+         * di sini adalah jaring pengaman supaya sesi selalu tertutup
+         * walau cron belum dikonfigurasi. Aman karena `submit()` idempoten
+         * (tidak menimpa status final) dan request siswa yang hidup selalu
+         * menyegarkan `last_heartbeat_at` di middleware `exam.active`.
+         */
+        $this->sessions->closeIdleSessions();
+
+        /*
          * `withCount` bersyarat, bukan `with('sessions')`. Kalau seluruh
          * sesi di-eager-load, halaman ini membesar seiring bertambahnya
          * jumlah siswa -- padahal yang direndered tetap cuma angka milik

@@ -47,10 +47,15 @@ import { sleep, waitBefore } from './backoff';
  * `room.blade.php` -- kalau berbeda, tombol akan menyimpan utility
  * kelas yang tidak lagi dipakai dan warnanya jadi tidak bisa ditebak
  * (utility Tailwind bisa berubah urutannya setelah build ulang).
+ *
+ * Konvensi EduLock (DESIGN_SYSTEM.md § 10 / § 18): terjawab = navy
+ * brand, ragu-ragu = amber, kosong = muted. `room.blade.php` punya
+ * legenda teks yang sama dengan tiga kelas ini -- kedua tempat itu
+ * wajib satu suara.
  */
 const NAV_STATES = {
-    unanswered: ['border-line', 'bg-surface', 'text-secondary'],
-    answered: ['border-tertiary', 'bg-tertiary', 'text-white'],
+    unanswered: ['border-line', 'bg-muted', 'text-secondary'],
+    answered: ['border-brand', 'bg-brand', 'text-white'],
     doubtful: ['border-warning', 'bg-warning', 'text-white'],
 };
 
@@ -403,7 +408,7 @@ export function createAutosave(options) {
 
     /**
      * Sorotan label pilihan ikut digeser saat siswa memilih, karena kelas
-     * `border-tertiary bg-tertiary/5` di-blade dirender dari database --
+     * `border-brand bg-brand/5` di-blade dirender dari database --
      * tanpa ini, pilihan kedua akan tetap terlihat tidak aktif sampai
      * halaman dimuat ulang.
      */
@@ -411,8 +416,8 @@ export function createAutosave(options) {
         block.querySelectorAll('[data-option]').forEach((option) => {
             const active = option.dataset.label === selectedLabel;
 
-            option.classList.toggle('border-tertiary', active);
-            option.classList.toggle('bg-tertiary/5', active);
+            option.classList.toggle('border-brand', active);
+            option.classList.toggle('bg-brand/5', active);
         });
     }
 

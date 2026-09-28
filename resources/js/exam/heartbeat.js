@@ -21,9 +21,10 @@
  * hanya untuk ditampilkan.
  *
  * Interval 20 detik dipilih karena `HEARTBEAT_GRACE_SECONDS` di server
- * adalah 60 detik = 3x interval. Artinya request ini boleh hilang dua
+ * adalah 90 detik = 4,5x interval. Artinya request ini boleh hilang tiga
  * kali berturut-turut tanpa sesi dianggap "dingin" -- penting di ruang
- * komputer sekolah yang jaringannya sering naik-turun.
+ * komputer sekolah yang jaringannya sering naik-turun, dan untuk browser
+ * yang memperlambat `setInterval` di tab latar.
  */
 
 import { isTerminal, readConfig, reportRecoverable, reportTerminal, send } from './bridge';

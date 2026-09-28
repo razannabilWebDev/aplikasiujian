@@ -6,7 +6,7 @@
                subtitle="Ringkasan pengguna, mata pelajaran, dan ujian sistem.">
     <div class="grid gap-6 sm:grid-cols-2 xl:grid-cols-4">
         <x-stat label="Total Pengguna" value="0" hint="Diisi pada Fase 4 (PRD)" />
-        <x-stat label="Mata Pelajaran" value="0" hint="Aktif terdaftar" tone="tertiary" />
+        <x-stat label="Mata Pelajaran" value="0" hint="Aktif terdaftar" tone="info" />
         <x-stat label="Ujian Berjalan" value="0" tone="success" />
         <x-stat label="Pelanggaran Tercatat" value="0" tone="danger" />
     </div>
@@ -32,7 +32,7 @@
                 </div>
                 <div class="flex justify-between">
                     <dt class="text-secondary">Peran</dt>
-                    <dd><x-badge variant="tertiary">{{ $user->role->label() }}</x-badge></dd>
+                    <dd><x-badge variant="info">{{ $user->role->label() }}</x-badge></dd>
                 </div>
             </dl>
         </x-card>

@@ -6,45 +6,63 @@
     'inputClass' => null,
 ])
 
+{{--
+  DESIGN_SYSTEM.md § 17 — Input.
+
+  State yang diimplementasikan: default · focus · filled · disabled ·
+  error · success (lewat `input-class` pemakai).
+
+  Fokus keyboard sengaja TIDAK memakai `focus:outline-none`. Aturan global
+  `:focus-visible` di `resources/css/app.css` sudah memberi outline navy
+  yang hanya muncul untuk navigasi keyboard — persis yang diminta § 24
+  ("Visible focus states"). Kalau `focus:outline-none` ditambahkan, aturan
+  itu ikut mati karena layer utility menang atas layer base, dan bentuk
+  fokus keyboard hilang sama sekali.
+--}}
 <div {{ $attributes->only('class')->class('w-full') }}>
     @if ($label)
         <label @if ($name) for="{{ $name }}" @endif
                class="mb-1.5 block text-label font-medium text-secondary">{{ $label }}</label>
     @endif
 
-    {{--
-      $attributes Aside dari `class` diteruskan ke <input>. Nilai `value` dan
-      `old()` ditangani terpisah supaya error tidak muncul sebagai teks mentah
-      di dalam atribut (XSS).
-    --}}
-    {{--
-      $attributes Aside dari `class` diteruskan ke <input>. Nilai `value` dan
+    {{-- $attributes Aside dari `class` diteruskan ke <input>. Nilai `value` dan
       `old()` ditangani terpisah supaya error tidak muncul sebagai teks mentah
       di dalam atribut (XSS).
 
       `class` milik pemakai jatuh ke <div> pembungkus, bukan ke <input> --
       kalau tidak, class itu akan menimpa gaya dasar input. Butuh gaya
       tambahan pada elemen inputnya? Pakai prop `inputClass`.
-    --}}
-    <input
-        name="{{ $name }}"
-        value="{{ old($name) }}"
-        @class([
-            'w-full rounded-md border bg-neutral px-3 py-2 text-sm transition-colors',
-            'focus:border-tertiary focus:outline-none',
-            'border-danger' => $error,
-            'border-line' => ! $error,
-            $inputClass,
-        ])
-        @if ($error) aria-invalid="true" aria-describedby="{{ $name }}-error" @endif
-        {{ $attributes->except('class') }}
-    />
+
+      Slot `$trailing` dipakai untuk affix di dalam input (mis. tombol
+      lihat/sembunyikan kata sandi di login). Karena berada di dalam
+      pembungkus `relative` yang sama, ia bisa di-*abs* terhadap input
+      dengan `inset-y-*` tanpa perlu tahu tinggi label. --}}
+    <div class="relative">
+        <input
+            name="{{ $name }}"
+            value="{{ old($name) }}"
+            @class([
+                'h-11 w-full rounded-md border bg-neutral px-3 text-sm transition-colors',
+                'focus:border-brand',
+                'disabled:cursor-not-allowed disabled:bg-muted disabled:text-secondary',
+                'border-danger' => $error,
+                'border-line' => ! $error,
+                $inputClass,
+            ])
+            @if ($error) aria-invalid="true" aria-describedby="{{ $name }}-error" @endif
+            {{ $attributes->except('class') }}
+        />
+
+        @isset($trailing)
+            {{ $trailing }}
+        @endisset
+    </div>
 
     @if ($hint && ! $error)
-        <p class="mt-1.5 text-label text-secondary">{{ $hint }}</p>
+        <p class="mt-1.5 text-caption text-secondary">{{ $hint }}</p>
     @endif
 
     @if ($error)
-        <p id="{{ $name }}-error" class="mt-1.5 text-label text-danger">{{ $error }}</p>
+        <p id="{{ $name }}-error" class="mt-1.5 text-caption text-danger">{{ $error }}</p>
     @endif
 </div>

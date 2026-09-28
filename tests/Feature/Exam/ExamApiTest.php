@@ -424,7 +424,7 @@ class ExamApiTest extends TestCase
     // Submit
     // -----------------------------------------------------------------
 
-    public function test_submit_menutup_sesi_dan_tidak_menghitung_nilai(): void
+    public function test_submit_menutup_sesi_dan_menghitung_nilai(): void
     {
         $session = app(ExamSessionService::class)->start($this->siswa, $this->exam);
 
@@ -438,9 +438,15 @@ class ExamApiTest extends TestCase
 
         $this->assertNotNull($session->submit_time);
 
-        // Auto-grading adalah urusan Fase 3, jadi nilai harus tetap kosong.
-        $this->assertNull($session->score);
-        $this->assertNull($session->max_score);
+        // Fase 3 (auto-grading): nilai dihitung SEKALI saat sesi menjadi
+        // final. Fixture `makeExamWithQuestions()` memuat 3 soal PG @ 10
+        // poin yang tidak dijawab sama sekali → score 0.00, max_score 30.00.
+        // (Kontrak lama 1A/2 -- "submit tidak menilai" -- sengaja diganti:
+        // grading memang ditugaskan ke Fase 3, lihat Catatan Teknis № 34.)
+        $this->assertNotNull($session->score);
+        $this->assertNotNull($session->max_score);
+        $this->assertEqualsWithDelta(0.0, (float) $session->score, 0.01);
+        $this->assertEqualsWithDelta(30.0, (float) $session->max_score, 0.01);
     }
 
     public function test_submit_berulang_tidak_menimpa_status(): void

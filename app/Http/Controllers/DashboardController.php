@@ -20,9 +20,14 @@ class DashboardController extends Controller
     {
         $user = $request->user();
 
-        return $user->role === UserRole::Admin
-            ? view('dashboard.admin')
-            : view('dashboard.guru');
+        if ($user->role === UserRole::Admin) {
+            return view('dashboard.admin');
+        }
+
+        return view('dashboard.guru', [
+            'questionCount' => $user->questions()->count(),
+            'examCount' => $user->exams()->count(),
+        ]);
     }
 
     /**

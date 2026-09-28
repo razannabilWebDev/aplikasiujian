@@ -1,8 +1,20 @@
 <!DOCTYPE html>
 {{--
-  Layout Ruang Ujian Siswa — tanpa sidebar, fokus penuh pada teks soal.
-  design.md: "Antarmuka ujian bebas distraksi", CTA biru (tertiary) untuk navigasi.
-  Rangka ini hanya shell; isi soal & logika anti-cheat dibangun di Fase 1 (PRD).
+  Layout Ruang Ujian Siswa — DESIGN_SYSTEM.md § 10.
+
+  Fokus penuh pada teks soal: tanpa sidebar, tanpa navigasi aplikasi.
+  Header memakai NAVY brand (identitas ujian + timer), konten di latar
+  `page`, dan navigasi soal ditaruh di kolom kanan yang sticky pada
+  layar besar.
+
+  Rangka ini hanya shell; isi soal & logika anti-cheat dibangun oleh
+  `resources/views/exam/room.blade.php` + `resources/js/exam/*`.
+
+  Catatan keamanan (DESIGN_SYSTEM.md § 10): konsep keamanan di ruang
+  ujian TIDAK boleh jadi dekorasi murni. Sampai sub-tahap 1B3 (deteksi
+  & blokir) hidup, tidak ada klaim "Lock Screen aktif" yang boleh
+  ditampilkan — angka dan jatah pelanggaran juga sengaja tidak
+  ditampilkan (Catatan Teknis № 25).
 --}}
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="h-full">
 <head>
@@ -36,7 +48,7 @@
   pada blok `.exam-guard`, dan wajib selalu ikut: tanpa itu siswa tidak
   bisa menyorot teks jawabannya sendiri di soal uraian.
 --}}
-<body class="exam-body exam-guard min-h-full bg-neutral font-sans text-primary">
+<body class="exam-body exam-guard min-h-full bg-page font-sans text-primary">
     <script>
         (() => {
             const stored = localStorage.getItem('theme');
@@ -46,36 +58,37 @@
         })();
     </script>
 
-    <div class="mx-auto flex min-h-screen w-full max-w-5xl flex-col px-6 py-6">
-        {{-- Bilah atas: identitas ujian, timer, status pengawas --}}
-        <header class="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-4">
-            <div class="min-w-0">
-                <h1 class="truncate text-lg font-semibold">{{ $examTitle ?? 'Ujian' }}</h1>
-                <p class="text-label text-secondary">
-                    {{ $examMeta ?? '' }}
-                </p>
-            </div>
+    <div class="mx-auto flex min-h-screen w-full max-w-6xl flex-col">
+        {{-- Baris atas NAVY: identitas ujian di kiri, kontrol & timer di kanan --}}
+        <header class="bg-brand text-white">
+            <div class="flex flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
+                <div class="min-w-0">
+                    <h1 class="truncate text-lg font-semibold text-white">{{ $examTitle ?? 'Ujian' }}</h1>
+                    <p class="text-caption text-white/70">{{ $examMeta ?? '' }}</p>
+                </div>
 
-            <div class="flex items-center gap-3">
-                {{-- Slot untuk kontrol ukuran teks (aksesibilitas, PRD § 2A) --}}
-                @isset($textSizeControls)
-                    {{ $textSizeControls }}
-                @endisset
+                <div class="flex flex-wrap items-center gap-3">
+                    {{-- Slot untuk kontrol ukuran teks (aksibilitas, § 10) --}}
+                    @isset($textSizeControls)
+                        {{ $textSizeControls }}
+                    @endisset
 
-                {{-- Timer disinkronkan dengan `exam_sessions.deadline` di server --}}
-                @isset($timer)
-                    {{ $timer }}
-                @endisset
+                    {{-- Timer disinkronkan dengan `exam_sessions.deadline` di server --}}
+                    @isset($timer)
+                        {{ $timer }}
+                    @endisset
+                </div>
             </div>
         </header>
 
-        <main class="flex-1 py-6">
+        {{-- Konten: soal + kolom navigasi nomor diaduk oleh room.blade.php --}}
+        <main class="flex-1 px-4 py-6 sm:px-6">
             {{ $slot }}
         </main>
 
-        {{-- Navigasi soal + tombol aksi --}}
+        {{-- Navigasi antar soal + tombol aksi --}}
         @isset($navigation)
-            <footer class="border-t border-line pt-4">
+            <footer class="border-t border-line px-4 py-4 sm:px-6">
                 {{ $navigation }}
             </footer>
         @endisset

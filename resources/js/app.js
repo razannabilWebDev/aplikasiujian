@@ -7,6 +7,8 @@
 
 import Toast from './toast';
 import './theme';
+import './sidebar';
+import './auth/password-toggle';
 
 window.Toast = Toast;
 
@@ -46,3 +48,23 @@ function renderFlashMessages() {
 }
 
 document.addEventListener('DOMContentLoaded', renderFlashMessages);
+
+/**
+ * Konfirmasi aksi destruktif generik: elemen dengan `data-confirm="pesan"`
+ * (tombol submit form DELETE, tautan) menampilkan dialog sebelum dijalankan.
+ * Dipakai Bank Soal (hapus soal) dan Kelola Ujian (2B).
+ */
+document.addEventListener('click', (event) => {
+    const trigger = event.target.closest('[data-confirm]');
+
+    if (!trigger) {
+        return;
+    }
+
+    const message = trigger.getAttribute('data-confirm');
+
+    if (message && !window.confirm(message)) {
+        event.preventDefault();
+        event.stopImmediatePropagation?.();
+    }
+});

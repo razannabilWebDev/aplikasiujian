@@ -8,7 +8,7 @@
                 Modul <strong class="text-primary">{{ $title }}</strong> sedang dibangun.
             </p>
 
-            <x-badge variant="tertiary">{{ $phase }}</x-badge>
+            <x-badge variant="info">{{ $phase }}</x-badge>
 
             <p class="max-w-md text-label text-secondary">
                 Rute dan proteksi RBAC sudah aktif. Implementasi modul ini

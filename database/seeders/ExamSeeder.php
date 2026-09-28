@@ -17,6 +17,11 @@ use Illuminate\Database\Seeder;
  * Data contoh untuk ruang ujian, supaya Fase 1 bisa diuji tanpa harus
  * membuat soal dan ujian lewat UI terlebih dulu.
  *
+ * Sejak sub-tahap 2B (Kelola Ujian), paket demo dipisah per mapel supaya
+ * judul, `subject_id`, dan isi soal selalu konsisten:
+ *   - "Ujian Contoh Matematika" (token DEMO01) → soal MTK saja
+ *   - "Ujian Contoh Fisika" (token DEMO02) → soal FIS saja
+ *
  * Idempoten: pakai `updateOrCreate` berdasarkan kode/kunci stabil, jadi
  * `db:seed` boleh dijalankan berkali-kali tanpa menggandakan data.
  */
@@ -29,101 +34,81 @@ class ExamSeeder extends Seeder
         $matematika = Subject::query()->where('code', 'MTK')->firstOrFail();
         $fisika = Subject::query()->where('code', 'FIS')->firstOrFail();
 
-        $questionIds = $this->seedQuestions($guru, $matematika, $fisika);
+        $mtkIds = $this->seedQuestions($guru, $matematika, $this->mtkBlueprint());
+        $fisIds = $this->seedQuestions($guru, $fisika, $this->fisBlueprint());
 
-        $this->seedExam($guru, $matematika, $questionIds);
+        $this->seedExam($guru, $matematika, $mtkIds, 'Ujian Contoh Matematika', 'DEMO01');
+        $this->seedExam($guru, $fisika, $fisIds, 'Ujian Contoh Fisika', 'DEMO02');
     }
 
     /**
-     * @return array<int, int> id soal, urut
+     * Blueprint soal Matematika: 3 pilihan ganda + 2 uraian.
+     *
+     * @return array<int, array<string, mixed>>
      */
-    private function seedQuestions(User $guru, Subject $matematika, Subject $fisika): array
+    private function mtkBlueprint(): array
     {
-        /*
-         * `options_json` memakai label sebagai key dan teks sebagai value.
-         * `correct_answer` menyimpan label ASLI -- bukan label yang tampil
-         * setelah pengacakan, karena ExamSessionService yang menerapkan
-         * `option_map` saat sesi dibuat.
-         *
-         * Soal uraian sengaja ada di paket yang sama, bukan di ujian terpisah.
-         * Dua alasan:
-         *  1. Jalur `<textarea>` di ruang ujian adalah salah satu bagian paling
-         *     rawan (auto-save debounce, flush saat blur, konflik dengan blokir
-         *     `paste` di 1B3), dan tidak ada cara mengujinya tanpa soal uraian
-         *     di data demo.
-         *  2. Bertempa dengan pilihan ganda memaksa `random_questions` dan
-         *     `random_options` benar-benar diujibersama: `option_map` hanya
-         *     berlaku untuk soal yang punya opsi, dan uraian harus tetap bisa
-         *     menangani `option_map` kosong tanpa error.
-         *
-         * `type` memakai nilai enum, bukan string bebas, supaya seeder ikut
-         * gagal cepat kalau nama casing di enum berubah.
-         */
-        $blueprint = [
+        return [
             [
-                'subject' => $matematika,
                 'text' => 'Hasil dari 15 + 6 x 2 - 4 x 3 adalah ...',
                 'options' => ['A' => '24', 'B' => '33', 'C' => '42', 'D' => '45'],
                 'correct' => 'A',
                 'category' => 'Bilangan Bulat',
             ],
             [
-                'subject' => $matematika,
                 'text' => 'Nilai x yang memenuhi persamaan 3x + 7 = 22 adalah ...',
                 'options' => ['A' => '3', 'B' => '5', 'C' => '7', 'D' => '15'],
                 'correct' => 'B',
                 'category' => 'Persamaan Linear',
             ],
             [
-                'subject' => $matematika,
                 'text' => 'Keliling lingkaran dengan jari-jari 14 cm adalah ... (pi = 22/7)',
                 'options' => ['A' => '44 cm', 'B' => '66 cm', 'C' => '88 cm', 'D' => '154 cm'],
                 'correct' => 'C',
                 'category' => 'Geometri',
             ],
             [
-                'subject' => $fisika,
-                'text' => 'Benda bermassa 2 kg percepatan 3 m/s2. Gaya yang bekerja adalah ...',
-                'options' => ['A' => '3 N', 'B' => '5 N', 'C' => '6 N', 'D' => '9 N'],
-                'correct' => 'C',
-                'category' => 'Mekanika',
-            ],
-            [
-                'subject' => $fisika,
-                'text' => 'Besaran yang memiliki satuan joule adalah ...',
-                'options' => ['A' => 'Gaya', 'B' => 'Daya', 'C' => 'Energi', 'D' => 'Tekanan'],
-                'correct' => 'C',
-                'category' => 'Besaran dan Satuan',
-            ],
-            [
-                'subject' => $fisika,
-                'text' => 'Benda jatuh bebas dari ketinggian 45 m. Jika g = 10 m/s2, waktu jatuhnya adalah ...',
-                'options' => ['A' => '1 s', 'B' => '3 s', 'C' => '5 s', 'D' => '9 s'],
-                'correct' => 'B',
-                'category' => 'GLB',
-            ],
-
-            // --- Soal uraian (3 butir) -----------------------------------
-            // Tanpa `options` dan tanpa `correct`. Kunci jawaban untuk soal
-            // uraian tidak bisa ditulis sebagai satu label, jadi penilaiannya
-            // tidak mungkin otomatis -- itu pekerjaan auto-grading Fase 3,
-            // dan sengaja TIDAK dikejar di sini.
-            [
-                'subject' => $matematika,
                 'type' => QuestionType::Essay,
                 'text' => 'Jelaskan urutan pengerjaan hitungan 15 + 6 x 2 - 4 x 3, '
                     .'termasuk mengapa perkalian harus dilakukan lebih dulu.',
                 'category' => 'Bilangan Bulat',
             ],
             [
-                'subject' => $matematika,
                 'type' => QuestionType::Essay,
                 'text' => 'Sebuah lingkaran jari-jarinya 14 cm. Jelaskan langkah '
                     .'menentukan keliling dan luasnya (pi = 22/7).',
                 'category' => 'Geometri',
             ],
+        ];
+    }
+
+    /**
+     * Blueprint soal Fisika: 3 pilihan ganda + 1 uraian.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function fisBlueprint(): array
+    {
+        return [
             [
-                'subject' => $fisika,
+                'text' => 'Benda bermassa 2 kg percepatan 3 m/s2. Gaya yang bekerja adalah ...',
+                'options' => ['A' => '3 N', 'B' => '5 N', 'C' => '6 N', 'D' => '9 N'],
+                'correct' => 'C',
+                'category' => 'Mekanika',
+            ],
+            [
+                'text' => 'Besaran yang memiliki satuan joule adalah ...',
+                'options' => ['A' => 'Gaya', 'B' => 'Daya', 'C' => 'Energi', 'D' => 'Tekanan'],
+                'correct' => 'C',
+                'category' => 'Besaran dan Satuan',
+            ],
+            [
+                'text' => 'Benda jatuh bebas dari ketinggian 45 m. Jika g = 10 m/s2, waktu jatuhnya adalah ...',
+                'options' => ['A' => '1 s', 'B' => '3 s', 'C' => '5 s', 'D' => '9 s'],
+                'correct' => 'B',
+                'category' => 'GLB',
+            ],
+            [
                 'type' => QuestionType::Essay,
                 'text' => 'Benda bermassa 2 kg ditarik dengan gaya 6 N. Jelaskan '
                     .'besaran percepatan benda itu menurut hukum II Newton, '
@@ -132,18 +117,40 @@ class ExamSeeder extends Seeder
                 'category' => 'Mekanika',
             ],
         ];
+    }
 
+    /**
+     * Simpan seluruh butir soal sebuah mapel, kembalikan id-nya secara urut.
+     *
+     * Soal uraian sengaja ada di paket yang sama, bukan di ujian terpisah.
+     * Dua alasan:
+     *  1. Jalur `<textarea>` di ruang ujian adalah salah satu bagian paling
+     *     rawan (auto-save debounce, flush saat blur, konflik dengan blokir
+     *     `paste` di 1B3), dan tidak ada cara mengujinya tanpa soal uraian
+     *     di data demo.
+     *  2. Bertempa dengan pilihan ganda memaksa `random_questions` dan
+     *     `random_options` benar-benar diujibersama: `option_map` hanya
+     *     berlaku untuk soal yang punya opsi, dan uraian harus tetap bisa
+     *     menangani `option_map` kosong tanpa error.
+     *
+     * `type` memakai nilai enum, bukan string bebas, supaya seeder ikut
+     * gagal cepat kalau nama casing di enum berubah.
+     *
+     * @return array<int, int> id soal, urut sesuai blueprint
+     */
+    private function seedQuestions(User $guru, Subject $subject, array $blueprint): array
+    {
         $ids = [];
 
         foreach ($blueprint as $item) {
-            // DefaultBlueprint: pilihan ganda. Item uraian menimpanya dengan
-            // `type` eksplisit dan tanpa kunci `options`/`correct`.
+            // Default: pilihan ganda. Item uraian menimpanya dengan `type`
+            // eksplisit dan tanpa kunci `options`/`correct`.
             $type = $item['type'] ?? QuestionType::MultipleChoice;
 
             $question = Question::query()->updateOrCreate(
                 ['text' => $item['text']],
                 [
-                    'subject_id' => $item['subject']->id,
+                    'subject_id' => $subject->id,
                     'created_by' => $guru->id,
                     'type' => $type,
                     // Soal uraian Wajib menyimpan null di kedua kolom ini. Kalau
@@ -166,10 +173,15 @@ class ExamSeeder extends Seeder
     /**
      * @param  array<int, int>  $questionIds
      */
-    private function seedExam(User $guru, Subject $subject, array $questionIds): void
-    {
+    private function seedExam(
+        User $guru,
+        Subject $subject,
+        array $questionIds,
+        string $title,
+        string $token,
+    ): void {
         $exam = Exam::query()->updateOrCreate(
-            ['title' => 'Ujian Contoh Matematika'],
+            ['title' => $title],
             [
                 'subject_id' => $subject->id,
                 'created_by' => $guru->id,
@@ -178,7 +190,7 @@ class ExamSeeder extends Seeder
                 // Jendela dibuka sekarang supaya `isOpenForStudent()` langsung true.
                 'start_time' => now()->subMinutes(5),
                 'end_time' => now()->addDays(1),
-                'token' => 'DEMO01',
+                'token' => $token,
                 'max_violations' => 3,
                 // Schema tidak punya kolom jumlah soal, jadi acakan hanya
                 // mengacak URUTAN, bukan mengambil sebagian soal.
@@ -188,6 +200,13 @@ class ExamSeeder extends Seeder
                 'status' => ExamStatus::Ongoing,
             ],
         );
+
+        // Bersihkan pivot basi dari seeder lama (mis. soal FIS yang dulu
+        // menumpang di ujian MTK) agar paket selalu konsisten dengan mapel.
+        ExamQuestion::query()
+            ->where('exam_id', $exam->id)
+            ->whereNotIn('question_id', $questionIds)
+            ->delete();
 
         foreach ($questionIds as $position => $questionId) {
             ExamQuestion::query()->updateOrCreate(

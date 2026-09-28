@@ -87,8 +87,11 @@ class SessionController extends Controller
     /**
      * Kumpulkan ujian atas pilihan siswa.
      *
-     * Auto-grading TIDAK dijalankan di sini -- nilai dihitung di Fase 3.
-     * Method ini hanya menutup sesi.
+     * Sesi yang baru menjadi final langsung dinilai oleh
+     * `ExamSessionService::submit()` → `grade()` (auto-grading Fase 3,
+     * PRD § 2F). Nilai TIDAK dikirim dalam payload `state` di sini:
+     * visibilitas nilai ke siswa diatur oleh kolom `show_score` pada
+     * sub-tahap hasil/rekap berikutnya.
      */
     public function submit(ExamSession $session): JsonResponse
     {

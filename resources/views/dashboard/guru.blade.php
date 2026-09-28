@@ -10,8 +10,8 @@
     </x-alert>
 
     <div class="mt-6 grid gap-6 sm:grid-cols-3">
-        <x-stat label="Soal Milik Saya" value="0" hint="Termasuk yang diimpor dari Word" />
-        <x-stat label="Ujian Aktif" value="0" tone="tertiary" />
+        <x-stat label="Soal Milik Saya" :value="$questionCount" hint="Termasuk yang diimpor dari Word" />
+        <x-stat label="Total Ujian" :value="$examCount" tone="info" />
         <x-stat label="Rata-rata Nilai" value="—" hint="Tersedia pada Fase 3 (PRD)" tone="success" />
     </div>
 

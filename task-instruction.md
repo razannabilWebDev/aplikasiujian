@@ -5,12 +5,12 @@
 Saya telah menyimpan:
 
 - Spesifikasi lengkap proyek → `prd.md`
-- Panduan Design & UI/UX → `design.md`
+- Panduan Design & UI/UX → `DESIGN_SYSTEM.md` (versi lama `design.md` diarsipkan sebagai `design.legacy.md`)
 
 ## Instruksi Utama
 
-1. **Selalu baca dan ikuti** kedua file `prd.md` dan `design.md` sebelum mengerjakan apapun.
-2. Ikuti panduan design di `design.md` secara ketat untuk semua hal yang berhubungan dengan UI/UX, warna, layout, dan komponen (khususnya untuk Ruang Ujian Siswa yang harus fokus dan minimalis).
+1. **Selalu baca dan ikuti** kedua file `prd.md` dan `DESIGN_SYSTEM.md` sebelum mengerjakan apapun.
+2. Ikuti panduan design di `DESIGN_SYSTEM.md` secara ketat untuk semua hal yang berhubungan dengan UI/UX, warna, layout, dan komponen (khususnya untuk Ruang Ujian Siswa yang harus fokus dan minimalis).
 3. Kerjakan task secara bertahap dan rapi sesuai urutan checklist.
 
 ---
@@ -40,7 +40,7 @@ Gunakan struktur kategori berikut untuk menyusun rincian tugas di `.agents/taskl
 - Middleware pengecekan validitas token ujian dan sisa waktu ujian di sisi server.
 - Endpoint pencatatan log pelanggaran (pindah tab/keluar mode aman).
 
-### 6. Frontend & Blade Views (Ikuti design.md)
+### 6. Frontend & Blade Views (Ikuti DESIGN_SYSTEM.md)
 - Layout Dashboard untuk Admin dan Guru (Kelola soal, ujian, rekap nilai).
 - Layout khusus "Ruang Ujian Siswa" yang bebas distraksi.
 - Halaman pratinjau hasil ekstraksi soal Word.

@@ -35,11 +35,19 @@ class ExamSession extends Model
     /**
      * Ambang batas keheningan sebelum client dianggap tidak hidup.
      *
-     * Nilainya 2x lebih besar dari interval heartbeat yang dikirim ruang
-     * ujian (20 detik), jadi satu request yang hilang di tengah jaringan
-     * tidak langsung dianggap sebagai bukti curang.
+     * Nilainya 4,5x interval heartbeat ruang ujian (20 detik), jadi tiga
+     * request yang hilang berturut-turut pun tidak langsung dianggap bukti
+     * curang -- penting untuk dua hal: jaringan sekolah yang naik-turun,
+     * dan browser yang membatasi `setInterval` di tab latar menjadi kira-
+     * kira sekali per menit (siswa yang pindah tab sebentar tidak boleh
+     * di-auto-submit hanya karena beat-nya diperlambat browser).
+     *
+     * Angka ini dipakai BERSAMA oleh `isClientAlive()` (pelaporan) dan
+     * `ExamSessionService::closeIdleSessions()` (enforcement 1C). Kalau
+     * keduanya memakai angka berbeda, laporan pengawas dan auto-submit
+     * akan saling bertentangan.
      */
-    public const HEARTBEAT_GRACE_SECONDS = 60;
+    public const HEARTBEAT_GRACE_SECONDS = 90;
 
     /**
      * @return array<string, string>
@@ -64,6 +72,18 @@ class ExamSession extends Model
     public function scopeOngoing(Builder $query): void
     {
         $query->where('status', SessionStatus::Ongoing->value);
+    }
+
+    /**
+     * Apakah nilai sesi sudah pernah dihitung (auto-grading Fase 3).
+     *
+     * Sesi final SELALU dinilai saat ditutup (`score` bisa 0.00, tapi
+     * tidak pernah null kembali), jadi `score` yang bukan null berarti
+     * sesi sudah lewat `ExamSessionService::grade()`.
+     */
+    public function isGraded(): bool
+    {
+        return $this->score !== null;
     }
 
     public function exam(): BelongsTo

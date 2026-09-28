@@ -12,7 +12,6 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Support\Str;
 
 #[Fillable([
     'subject_id',
@@ -58,11 +57,21 @@ class Exam extends Model
 
     /**
      * Generate token PIN 6 karakter yang belum terpakai.
+     *
+     * Memakai TOKEN_ALPHABET (huruf besar + angka tanpa karakter ambigu
+     * 0/O, 1/I/L) agar mudah dibacakan/diketik oleh siswa dan pengawas.
      */
     public static function generateUniqueToken(): string
     {
+        $alphabet = str_split(self::TOKEN_ALPHABET);
+        $length = count($alphabet);
+
         do {
-            $token = Str::random(6);
+            $token = '';
+
+            for ($i = 0; $i < 6; $i++) {
+                $token .= $alphabet[random_int(0, $length - 1)];
+            }
         } while (static::where('token', $token)->exists());
 
         return $token;

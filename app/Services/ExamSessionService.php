@@ -164,6 +164,12 @@ final class ExamSessionService
      * Tutup sesi ujian. Idempoten: sesi yang sudah final tidak diubah
      * lagi, sehingga auto-submit dan tombol "Selesai" bisa saling menimpa
      * tanpa akibat samping.
+     *
+     * Fase 3 (auto-grading): begitu sesi menjadi final, `grade()` langsung
+     * dipanggil di titik ini. Karena SELURUH jalur penutupan sesi -- tombol
+     * Kumpulkan, waktu habis lewat middleware `exam.active`, dan enforcement
+     * client-diam `closeIdleSessions()` -- melewati method ini, tidak ada
+     * jalur yang bisa menutup sesi tanpa menilainya.
      */
     public function submit(
         ExamSession $session,
@@ -178,7 +184,142 @@ final class ExamSessionService
             'submit_time' => now(),
         ])->save();
 
+        $this->grade($session);
+
         return $session;
+    }
+
+    /**
+     * Hitung nilai otomatis (auto-grading) untuk sesi yang sudah final.
+     *
+     * Kontrak Fase 3 (PRD § 2F + `skills/scoring_report.md`):
+     *
+     *  - Pilihan ganda: `is_correct` dibandingkan terhadap label ASLI soal
+     *    melalui `StudentAnswer::originalAnswer()` (petakan `option_map`),
+     *    sehingga pengacakan opsi per siswa tidak merusak kunci. Soal
+     *    terjawab benar diberi poin pivot `exam_questions.points` (fallback
+     *    `questions.default_points`); salah/kosong = 0.
+     *  - Uraian: tidak bisa dinilai otomatis, jadi `is_correct`/`score`
+     *    sengaja dibiarkan null sampai guru menilai manual (dijanjikan di
+     *    sub-tahap hasil/rekap lanjutan). Poinnya tetap masuk `max_score`.
+     *  - Ambang sesi: `score` = jumlah poin seluruh jawaban yang SUDAH
+     *    dinilai (otomatis + nanti manual), `max_score` = jumlah poin
+     *    seluruh soal dalam paket.
+     *
+     * IDEMPOTEN: `is_correct`/`score` per jawaban hanya ditulis kalau masih
+     * null, dan total sesi dihitung ulang dari nilai yang tersimpan. Jadi
+     * memanggil ulang tidak menggandakan nilai, dan nilai uraian yang
+     * diisikan guru secara manual di kemudian hari tidak hilang ketika sesi
+     * dinilai ulang.
+     *
+     * EFFISIENSI: grading berjalan per-sesi dengan eager loading
+     * `exam.questions` + `answers.question` -- dua query untuk paket paling
+     * banyak ~100 soal (batas import Word), bukan pemrosesan massal ribuan
+     * baris di memori (pedoman `skills/scoring_report.md`).
+     */
+    public function grade(ExamSession $session): ExamSession
+    {
+        // Sesi yang sedang berjalan TIDAK boleh dinilai: jawabannya bisa
+        // berubah kapan saja lewat auto-save.
+        if ($session->status->isActive()) {
+            return $session;
+        }
+
+        $session->loadMissing('exam.questions');
+
+        /*
+         * Bobot tiap soal sudah di-fix per ujian saat paket soal disinkron
+         * (2B, kolom `points` pivot). Fallback `default_points` hanya
+         * melindungi pivot warisan yang belum pernah diset.
+         *
+         * @var array<int, int> $points
+         */
+        $points = $session->exam->questions
+            ->mapWithKeys(fn (Question $question): array => [
+                $question->id => $question->pivot->points ?? $question->default_points,
+            ])
+            ->all();
+
+        foreach ($session->answers()->with('question')->get() as $answer) {
+            $question = $answer->question;
+
+            // Uraian dilewati (menunggu penilaian manual); PG yang sudah
+            // dinilai dilewati supaya idempoten.
+            if ($question === null || ! $question->isMultipleChoice() || $answer->is_correct !== null) {
+                continue;
+            }
+
+            // Bandingkan label ASLI soal, bukan label yang tampil di layar
+            // siswa (lihat StudentAnswer::originalAnswer()).
+            $correct = $answer->answer !== null
+                && $answer->originalAnswer() === $question->correct_answer;
+
+            $answer->forceFill([
+                'is_correct' => $correct,
+                'score' => $correct ? ($points[$question->id] ?? $question->default_points) : 0,
+            ])->save();
+        }
+
+        $maxScore = $session->exam->questions
+            ->sum(fn (Question $question): int => $question->pivot->points ?? $question->default_points);
+
+        $session->forceFill([
+            // `sum('score')` dipakai langsung ke database supaya nilai
+            // uraian yang diisi guru secara manual ikut terhitung, dan
+            // pengulangan tidak menggandakan.
+            'score' => (float) $session->answers()->whereNotNull('score')->sum('score'),
+            'max_score' => (float) $maxScore,
+        ])->save();
+
+        return $session;
+    }
+
+    /**
+     * Tutup semua sesi yang client-nya "diam" (enforcement sub-tahap 1C).
+     *
+     * Pemicu auto-submit sekarang tinggal dua: `deadline` habis (ditangani
+     * middleware `exam.active`) dan client diam lebih dari
+     * HEARTBEAT_GRACE_SECONDS -- method inilah yang kedua. Dipanggil dari
+     * command terjadwal `exam:enforce-idle` (penutup utama) dan dari
+     * halaman daftar ujian siswa (lazy-close, jaring pengaman saat cron
+     * belum dikonfigurasi).
+     *
+     * Querinya sengaja TIDAK menyentuh sesi yang `deadline`-nya sudah
+     * lewat: itu domain middleware 1A. Menutupnya di dua tempat membuat
+     * status `expired` vs `auto_submitted` tidak bisa ditelusuri
+     * asal-usulnya.
+     *
+     * `last_heartbeat_at` null dianggap mati -- konsisten dengan
+     * `isClientAlive()` -- karena sesi yang sehat selalu mendapat
+     * heartbeat sejak `start()`.
+     *
+     * @param  int|null  $graceSeconds  Ambang keheningan; default konstanta
+     *                                  model (90 detik).
+     * @param  int  $limit  Batch maksimum per pemanggilan, supaya satu run
+     *                      scheduler tidak berusaha menutup seluruh sekolah
+     *                      sekaligus (sisanya tertutup di run berikutnya).
+     */
+    public function closeIdleSessions(?int $graceSeconds = null, int $limit = 100): int
+    {
+        $cutoff = now()->subSeconds($graceSeconds ?? ExamSession::HEARTBEAT_GRACE_SECONDS);
+
+        $stale = ExamSession::query()
+            ->ongoing()
+            ->where('deadline', '>', now())
+            ->where(function ($query) use ($cutoff): void {
+                $query->whereNull('last_heartbeat_at')
+                    ->orWhere('last_heartbeat_at', '<', $cutoff);
+            })
+            ->limit($limit)
+            ->get();
+
+        foreach ($stale as $session) {
+            // Idempoten: kalau salah satu sudah kena tombol "Selesai" di
+            // antara query dan loop, `submit()` tidak menimpa statusnya.
+            $this->submit($session, SessionStatus::AutoSubmitted);
+        }
+
+        return $stale->count();
     }
 
     /**

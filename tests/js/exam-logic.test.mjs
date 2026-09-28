@@ -231,6 +231,27 @@ describe('createThrottle', () => {
         assert.equal(throttle.isPending(), false);
     });
 
+    /*
+     * `ViolationType` kini punya 9 jenis (1B3a + 1B3b), tapi cap
+     * `drain()` TETAP 5 karena kuota `exam-poll` tidak ikut naik
+     * (Catatan Teknis № 28): 23/menit jalan normal + burst 5 = 28,
+     * masih di bawah 30. Kelebihan 4 jenis bukan dibuang diam-diam --
+     * mereka menunggu jalur throttle normal (3 detik) untuk dikirim.
+     */
+    it('drain() tetap membatasi 9 jenis menjadi 5 karena kuota tidak naik', () => {
+        const throttle = createThrottle(3000);
+
+        [
+            'right_click', 'copy', 'text_cut', 'paste', 'selection_blocked',
+            'tab_switch', 'fullscreen_exit', 'window_blur', 'devtools',
+        ].forEach((type) => throttle.record(type));
+
+        const drained = throttle.drain();
+
+        assert.equal(drained.length, MAX_DRAIN_PER_FLUSH);
+        assert.equal(throttle.pendingTypes(), 4);
+    });
+
     it('drain() mengosongkan antrean sehingga flush ganda tidak mengirim dua kali', () => {
         const throttle = createThrottle(3000);
 

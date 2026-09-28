@@ -4,25 +4,67 @@
 @source '../../storage/framework/views/*.php';
 
 /*
-| design.md v1.0.0 — "CBT SMA Minimalist" (filosofi Putih Abu-abu)
-| Token warna ditulis sebagai CSS variable terpisah agar bisa di-inverse
-| saat Dark Mode aktif (bagian "Dark Mode Inversion" di design.md), lalu
-| di-mapping ke utilitas Tailwind lewat `@theme inline`.
+| DESIGN_SYSTEM.md v1.0.0 — "EduLock CBT System" (design Figma).
+|
+| Berkas ini adalah SATU-SATUNYA tempat nilai token design didefinisikan.
+| Semua Blade, JS, dan komponen membaca dari sini — tidak ada hex warna
+| yang boleh ditulis langsung di markup atau di JavaScript.
+|
+| Menggantikan `design.md` v1.0.0 ("CBT SMA Minimalist") yang sekarang
+| diarsipkan sebagai `design.legacy.md`. Warna accent lama `#3B82F6`
+| tidak hilang, hanya perannya berubah: dari "tombol utama" menjadi
+| "informasional" (`info`), sementara tombol utama mengambil navy brand.
+|
+| Token ditulis sebagai CSS variable terpisah agar bisa di-inverse saat
+| Dark Mode aktif, lalu di-mapping ke utilitas Tailwind lewat
+| `@theme inline`.
 */
 
 :root {
-    --cbt-primary: #111827; /* teks utama & headline            */
-    --cbt-secondary: #9ca3af; /* teks sekunder, placeholder, ikon */
-    --cbt-neutral: #ffffff; /* latar utama & kartu            */
-    --cbt-surface: #f3f4f6; /* panel, nav ruang ujian          */
-    --cbt-line: #e5e7eb; /* border tipis (pengganti shadow)  */
+    /*
+    | Sumbu BRAND — DESIGN_SYSTEM.md § 2.1
+    */
+    --cbt-brand: #203f8f; /* EduLock Navy — sidebar, header ujian, CTA */
+    --cbt-brand-dark: #17316f; /* hover / penekanan            */
+    --cbt-brand-ink: #203f8f; /* TEKS brand (link, aksen)      */
+
+    /*
+    | Sumbu PERMUKAAN & TEKS — DESIGN_SYSTEM.md § 2.2
+    |
+    | CATATAN NAMA TOKEN. `surface` di DESIGN_SYSTEM.md berarti "kartu
+    | putih", dan peran itu di sini dipegang oleh utilitas `neutral`
+    | (putih). `bg-surface` sengaja TIDAK didefinisikan: putih sudah punya
+    | satu nama, dan mendefinisikannya dua kali hanya membuat agent
+    | berikutnya salah pilih. Token abu-abu untuk isian halus named
+    | `muted`, bukan `surface`.
+    */
+    --cbt-page: #f7f8fa; /* page-bg — latar halaman aplikasi   */
+    --cbt-neutral: #ffffff; /* surface  — kartu, form, tabel  */
+    --cbt-muted: #f3f4f6; /* isian halus: hover, nav kosong   */
+    --cbt-primary: #1f2937; /* text-primary — teks utama       */
+    --cbt-secondary: #6b7280; /* text-secondary              */
+    --cbt-line: #e5e7eb; /* border kartu/tabel/input        */
 }
 
 .dark {
+    /*
+    | Dark mode = inversi lightness pada sumbu permukaan & teks.
+    |
+    | `brand` SENGAJA tidak di-inverse. Navy adalah permukaan solid yang
+    | harus tetap terbaca sebagai "panel brand" di kedua mode; yang
+    | di-inverse hanya warna TEKS-nya (`brand-ink`). Alasannya kontras:
+    | navy #203F8F di atas latar #0F172A hanya ~2.9:1 dan gagal WCAG AA,
+    | sedangkan versi terang #93A7F0 di atas latar yang sama ~7:1.
+    */
+    --cbt-brand: #203f8f;
+    --cbt-brand-dark: #2f52b8;
+    --cbt-brand-ink: #93a7f0;
+
+    --cbt-page: #0f172a;
+    --cbt-neutral: #1e293b;
+    --cbt-muted: #334155;
     --cbt-primary: #f8fafc;
     --cbt-secondary: #94a3b8;
-    --cbt-neutral: #0f172a;
-    --cbt-surface: #1e293b;
     --cbt-line: #334155;
 }
 
@@ -32,24 +74,36 @@
     /* Warna inti (mengikuti mode terang/gelap) */
     --color-primary: var(--cbt-primary);
     --color-secondary: var(--cbt-secondary);
+    --color-page: var(--cbt-page);
     --color-neutral: var(--cbt-neutral);
-    --color-surface: var(--cbt-surface);
+    --color-muted: var(--cbt-muted);
     --color-line: var(--cbt-line);
 
-    /* Aksen & indikator fungsional (tidak di-inverse, konsisten dgn design.md) */
-    --color-tertiary: #3b82f6;
+    /* Brand (tidak ter-inverse, kecuali brand-ink) */
+    --color-brand: var(--cbt-brand);
+    --color-brand-dark: var(--cbt-brand-dark);
+    --color-brand-ink: var(--cbt-brand-ink);
+
+    /* Aksen & indikator fungsional (tidak di-inverse, konsisten dgn § 2.2) */
+    --color-info: #3b82f6;
     --color-danger: #ef4444;
     --color-warning: #f59e0b;
-    --color-success: #10b981;
+    --color-success: #22c55e;
 
-    /* Radius */
-    --radius-sm: 4px;
+    /* Radius — DESIGN_SYSTEM.md § 20 */
+    --radius-sm: 6px;
     --radius-md: 8px;
     --radius-lg: 12px;
+    --radius-xl: 16px;
+    --radius-pill: 9999px;
 
-    /* Tipografi */
-    --text-display: 2.25rem;
-    --text-label: 0.75rem;
+    /* Tipografi — DESIGN_SYSTEM.md § 3 */
+    --text-display: 2rem; /* 32px */
+    --text-h1: 1.5rem; /* 24px */
+    --text-h2: 1.25rem; /* 20px */
+    --text-h3: 1.125rem; /* 18px */
+    --text-label: 0.8125rem; /* 13px */
+    --text-caption: 0.75rem; /* 12px */
     --tracking-display: -0.02em;
 }
 
@@ -58,31 +112,31 @@
 
 @layer base {
     body {
-        background-color: var(--cbt-neutral);
+        background-color: var(--cbt-page);
         color: var(--cbt-primary);
         font-size: 0.95rem;
         line-height: 1.6;
         -webkit-font-smoothing: antialiased;
     }
 
-    /* Fokus keyboard tetap terlihat (aksesibilitas,PRD § 2A) */
+    /* Fokus keyboard tetap terlihat (aksesibilitas, DESIGN_SYSTEM.md § 24) */
     :focus-visible {
-        outline: 2px solid var(--color-tertiary);
+        outline: 2px solid var(--cbt-brand);
         outline-offset: 2px;
     }
 }
 
 @layer components {
     /*
-    | Kartu datar: design.md "Don't" → tanpa drop shadow tebal,
-    | pemisahan memakai border tipis warna Surface.
+    | Kartu: DESIGN_SYSTEM.md § 15 — permukaan putih, border halus,
+    | radius `lg`, bayangan `shadow-sm` (level paling ringan, § 21).
     */
     .cbt-card {
-        @apply rounded-lg border border-line bg-neutral p-6;
+        @apply rounded-lg border border-line bg-neutral p-6 shadow-sm;
     }
 
     /*
-    | Kontrol ukuran teks ruang ujian (PRD § 2A).
+    | Kontrol ukuran teks ruang ujian (aksibilitas, DESIGN_SYSTEM.md § 10).
     |
     | Satu variabel CSS untuk seluruh halaman, bukan per-komponen. Kalau
     | hanya teks soal yang diskalakan, chrome (timer, navigasi, tombol)

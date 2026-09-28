@@ -4,8 +4,13 @@
 ])
 
 @php
+    /*
+    | DESIGN_SYSTEM.md § 17 (input) & § 16 (danger). Alert memakai warna
+    | semantik yang sama dengan badge: biru = informasional, merah = error,
+    | amber = perhatian, hijau = sukses.
+    */
     $variants = [
-        'info' => 'border-tertiary/30 bg-tertiary/5 text-primary',
+        'info' => 'border-info/30 bg-info/5 text-primary',
         'success' => 'border-success/30 bg-success/5 text-primary',
         'warning' => 'border-warning/30 bg-warning/5 text-primary',
         'danger' => 'border-danger/30 bg-danger/5 text-primary',

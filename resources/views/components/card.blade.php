@@ -4,15 +4,19 @@
 ])
 
 {{--
-  Kartu datar: design.md "Don't" → tanpa drop shadow tebal, pemisahan
-  memakai border tipis abu-abu. Bayangan sangat halus sesuai spesifikasi card.
+  Kartu — DESIGN_SYSTEM.md § 15.
+
+  Permukaan putih, border tipis, `radius-lg` (12px), dan `shadow-sm` yang
+  merupakan level bayangan paling ringan di § 21. Design system ini sengaja
+  bersih dan datar: kartu tidak boleh memakai bayangan dekoratif besar,
+  pemisahan Lapisan dilakukan oleh whitespace dan border.
 --}}
 <div {{ $attributes->class([
-        'rounded-lg border border-line bg-neutral shadow-[0_1px_3px_rgba(0,0,0,0.05)]',
+        'rounded-lg border border-line bg-neutral shadow-sm',
         'p-6' => $padded,
     ]) }}>
     @if ($title)
-        <h2 class="mb-4 text-base font-semibold">{{ $title }}</h2>
+        <h2 class="mb-4 text-h3 font-semibold">{{ $title }}</h2>
     @endif
 
     {{ $slot }}

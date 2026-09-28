@@ -84,7 +84,7 @@ function bindNavigation(root) {
             const active = Number(button.dataset.position) === position;
 
             button.classList.toggle('ring-2', active);
-            button.classList.toggle('ring-tertiary', active);
+            button.classList.toggle('ring-brand', active);
             button.classList.toggle('ring-offset-1', active);
         });
 
@@ -131,11 +131,13 @@ function applyScale(scale) {
         const active = button.dataset.textSize === String(scale);
 
         // Kedua kelas dilepas/dipasang, bukan hanya menambahkan yang aktif.
-        // Kalau `text-tertiary` ditambahkan di atas `text-secondary` yang
-        // sudah ada, warna akhirnya bergantung pada urutan utility di CSS
-        // hasil build -- bisa berubah kalau Tailwind diperbarui.
-        button.classList.toggle('text-tertiary', active);
-        button.classList.toggle('text-secondary', !active);
+        // Kalau `text-white` ditambahkan di atas `text-white/70` yang sudah
+        // ada, warna akhirnya bergantung pada urutan utility di CSS hasil
+        // build -- bisa berubah kalau Tailwind diperbarui.
+        //
+        // Tombol ini berada di header NAVY, jadi state aktifnya putih penuh.
+        button.classList.toggle('text-white', active);
+        button.classList.toggle('text-white/70', !active);
         button.setAttribute('aria-pressed', String(active));
     });
 }

@@ -1,7 +1,14 @@
 <!DOCTYPE html>
 {{--
-  Layout dasbor (Admin & Guru) — design.md "CBT SMA Minimalist".
-  Sidebar abu-abu + area konten putih, flat tanpa drop shadow tebal.
+  Layout dasbor (Admin, Guru, Siswa) — DESIGN_SYSTEM.md § 4 & § 23.
+
+  Komposisi: sidebar NAVY di kiri + area konten di kanan. Latar area
+  konten memakai `page` (#F7F8FA) dan semua kartu memakai `neutral`
+  (putih) — kontras kartu-vs-latar itulah yang menjaga "putih abu-abu"
+  tetap terbaca tanpa drop shadow tebal.
+
+  Bandingkan `layouts/guest` dan `layouts/exam`: ketiga layout berbagi
+  token yang sama persis dari `resources/css/app.css`.
 --}}
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="h-full">
 <head>
@@ -24,7 +31,7 @@
     @fonts
     @stack('head')
 </head>
-<body class="min-h-full bg-neutral font-sans text-primary">
+<body class="min-h-full bg-page font-sans text-primary">
     {{--
       Terapkan tema sebelum render supaya tidak ada "flash" warna putih
       pada mode gelap. Harus inline & blocking.
@@ -45,11 +52,11 @@
         <div class="flex min-w-0 flex-1 flex-col">
             @include('partials.topbar')
 
-            <main class="flex-1 px-6 py-8 lg:px-10">
+            <main class="flex-1 px-4 py-6 lg:px-10 lg:py-8">
                 <div class="mx-auto w-full max-w-7xl">
                     @isset($title)
                         <header class="mb-8">
-                            <h1 class="text-2xl font-semibold tracking-display">{{ $title }}</h1>
+                            <h1 class="text-h1 font-bold tracking-display">{{ $title }}</h1>
                             @isset($subtitle)
                                 <p class="mt-1 text-sm text-secondary">{{ $subtitle }}</p>
                             @endisset

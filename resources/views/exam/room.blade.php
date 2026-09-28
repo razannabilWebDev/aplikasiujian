@@ -12,6 +12,10 @@
      *     itu selesai, `{!! !!}` tidak boleh dipakai di sini.
      *  3. Urutan opsi mengikuti `StudentAnswer::displayOptions()`, yaitu
      *     urutan yang sudah diacak SEKALI per siswa saat sesi dibuat.
+     *  4. Sisa batas pelanggaran dan angka jatah TIDAK ditampilkan di
+     *     sini, sesuai keputusan produk (Catatan Teknis № 25) — siswa
+     *     tidak diberi tahu jatahnya dan batas itu hanya jadi ambang
+     *     tandai di laporan pengawas.
      */
 @endphp
 
@@ -19,20 +23,23 @@
     :exam-title="$exam->title"
     :exam-meta="$exam->subject?->name.' · '.$total.' soal · '.$exam->duration_minutes.' menit'">
 
-    {{-- Kontrol ukuran teks (aksesibilitas, PRD § 2A) --}}
+    {{-- Kontrol ukuran teks (aksesibilitas, PRD § 2A). Header NAVY brand,
+         jadi tombol memakai teks putih; state aktif di-toggle
+         `room.js` (`aria-pressed` + `text-white`). --}}
     <x-slot:textSizeControls>
-        <div class="flex items-center gap-1 rounded-md border border-line p-1" data-text-size-controls>
+        <div class="flex items-center gap-1 rounded-md border border-white/20 bg-white/10 p-1"
+             data-text-size-controls>
             <button type="button"
                     data-text-size="0.9"
-                    class="h-7 w-7 rounded text-xs font-semibold text-secondary transition-colors hover:bg-surface hover:text-primary"
+                    class="h-7 w-7 rounded text-xs font-semibold text-white/70 transition-colors hover:bg-white/15 hover:text-white"
                     aria-label="Perkecil ukuran teks">A&minus;</button>
             <button type="button"
                     data-text-size="1"
-                    class="h-7 w-7 rounded text-sm font-semibold text-secondary transition-colors hover:bg-surface hover:text-primary"
+                    class="h-7 w-7 rounded text-sm font-semibold text-white/70 transition-colors hover:bg-white/15 hover:text-white"
                     aria-label="Ukuran teks normal">A</button>
             <button type="button"
                     data-text-size="1.15"
-                    class="h-7 w-7 rounded text-base font-semibold text-secondary transition-colors hover:bg-surface hover:text-primary"
+                    class="h-7 w-7 rounded text-base font-semibold text-white/70 transition-colors hover:bg-white/15 hover:text-white"
                     aria-label="Perbesar ukuran teks">A+</button>
         </div>
     </x-slot:textSizeControls>
@@ -42,8 +49,8 @@
          di tahap auto-save; server tetap menjadi penentu saat itu. --}}
     <x-slot:timer>
         <div class="text-right">
-            <p class="text-label text-secondary">Sisa Waktu</p>
-            <p class="font-mono text-xl font-semibold tabular-nums"
+            <p class="text-label text-white/70">Sisa Waktu</p>
+            <p class="font-mono text-xl font-semibold tabular-nums text-white"
                data-timer
                data-remaining="{{ $session->remainingSeconds() }}">--:--</p>
         </div>
@@ -59,7 +66,7 @@
          sengaja tidak diberi tahu jatahnya, dan batas itu kini
          hanya jadi ambang tandai di laporan pengawas (Fase 3). --}}
     <div class="mb-4 flex flex-wrap items-center gap-2 text-label">
-        <x-badge variant="tertiary">
+        <x-badge variant="info">
             Terjawab
             <span data-progress-answered>{{ $answered }}</span>
             dari
@@ -128,92 +135,150 @@
         'login_url' => route('login'),
     ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) !!}</script>
 
-    {{-- Blok soal. SEMUA soal dirender di server, hanya satu yang tampil;
-         berpindah soal tidak perlu request ke server. --}}
-    <div data-exam-room data-question-total="{{ $total }}">
-        @forelse ($answers as $index => $answer)
-            @php
-                $question = $answer->question;
-                $options = $answer->displayOptions();
-            @endphp
+    {{--
+      Dua kolom pada layar besar (DESIGN_SYSTEM.md § 10): blok soal di kiri,
+      "Daftar Nomor Soal" yang sticky di kanan. Di layar kecil aside jatuh
+      ke bawah blok soal dalam alur normal -- grid tetap bisa diakses tanpa
+      menggulir ke footer.
+    --}}
+    <div class="lg:grid lg:grid-cols-[minmax(0,1fr)_260px] lg:items-start lg:gap-6">
+        {{-- Kolom kiri: blok soal. SEMUA soal dirender di server, hanya satu
+             yang tampil; berpindah soal tidak perlu request ke server. --}}
+        <div class="min-w-0">
+            <div data-exam-room data-question-total="{{ $total }}">
+                @forelse ($answers as $index => $answer)
+                    @php
+                        $question = $answer->question;
+                        $options = $answer->displayOptions();
+                    @endphp
 
-            <article data-question-block
-                     data-position="{{ $answer->position }}"
-                     data-question-id="{{ $question?->id }}"
-                     data-answered="{{ $answer->answer !== null ? 'true' : 'false' }}"
-                     data-doubtful="{{ $answer->is_doubtful ? 'true' : 'false' }}"
-                     @class(['cbt-card', 'hidden' => $index !== 0])>
-                <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
-                    <h2 class="text-base font-semibold">
-                        Soal {{ $answer->position }}
-                        <span class="font-normal text-secondary">
-                            &middot; {{ $question?->type->label() }}
-                            @if (($points[$question?->id] ?? 0) > 0)
-                                &middot; {{ $points[$question->id] }} poin
-                            @endif
-                        </span>
-                    </h2>
-
-                    <label class="flex cursor-pointer items-center gap-2 text-label text-secondary">
-                        <input type="checkbox"
-                               data-doubtful
-                               data-question-id="{{ $question?->id }}"
-                               @checked($answer->is_doubtful)
-                               class="h-4 w-4 rounded border-line text-warning focus:ring-warning">
-                        Ragu-ragu
-                    </label>
-                </header>
-
-                <p class="whitespace-pre-line text-[1.05em] leading-relaxed">{{ $question?->text }}</p>
-
-                @if ($question?->imageUrl())
-                    <img src="{{ $question->imageUrl() }}"
-                         alt="Gambar pendukung soal {{ $answer->position }}"
-                         class="mt-4 max-h-72 rounded-md border border-line">
-                @endif
-
-                @if ($options !== [])
-                    <fieldset class="mt-5 space-y-2">
-                        <legend class="sr-only">Pilihan jawaban soal {{ $answer->position }}</legend>
-
-                        @foreach ($options as $label => $optionText)
-                            <label data-option
-                                   data-label="{{ $label }}"
-                                   @class([
-                                       'flex cursor-pointer items-start gap-3 rounded-md border border-line px-4 py-3 transition-colors hover:bg-surface',
-                                       'border-tertiary bg-tertiary/5' => $answer->answer === $label,
-                                   ])>
-                                <input type="radio"
-                                       name="question-{{ $question?->id }}"
-                                       value="{{ $label }}"
-                                       @checked($answer->answer === $label)
-                                       class="mt-0.5 h-4 w-4 border-line text-tertiary focus:ring-tertiary">
-                                <span class="min-w-0">
-                                    <span class="mr-1 font-semibold">{{ $label }}.</span>{{ $optionText }}
+                    <article data-question-block
+                             data-position="{{ $answer->position }}"
+                             data-question-id="{{ $question?->id }}"
+                             data-answered="{{ $answer->answer !== null ? 'true' : 'false' }}"
+                             data-doubtful="{{ $answer->is_doubtful ? 'true' : 'false' }}"
+                             @class(['cbt-card', 'hidden' => $index !== 0])>
+                        <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
+                            <h2 class="text-base font-semibold">
+                                Soal {{ $answer->position }}
+                                <span class="font-normal text-secondary">
+                                    &middot; {{ $question?->type->label() }}
+                                    @if (($points[$question?->id] ?? 0) > 0)
+                                        &middot; {{ $points[$question->id] }} poin
+                                    @endif
                                 </span>
+                            </h2>
+
+                            <label class="flex cursor-pointer items-center gap-2 text-label text-secondary">
+                                <input type="checkbox"
+                                       data-doubtful
+                                       data-question-id="{{ $question?->id }}"
+                                       @checked($answer->is_doubtful)
+                                       class="h-4 w-4 rounded border-line text-warning focus:ring-warning">
+                                Ragu-ragu
                             </label>
-                        @endforeach
-                    </fieldset>
-                @else
-                    <label class="mt-5 block">
-                        <span class="sr-only">Jawaban uraian soal {{ $answer->position }}</span>
-                        <textarea data-essay
-                                  data-question-id="{{ $question?->id }}"
-                                  rows="6"
-                                  maxlength="2000"
-                                  class="w-full rounded-md border border-line bg-neutral px-3 py-2 text-[1em] leading-relaxed focus:border-tertiary focus:outline-none"
-                                  placeholder="Tulis jawaban Anda di sini ...">{{ $answer->answer }}</textarea>
-                    </label>
-                @endif
-            </article>
-        @empty
-            <x-alert variant="warning" title="Belum ada soal">
-                Paket ujian ini belum berisi soal. Hubungi pengawas.
-            </x-alert>
-        @endforelse
+                        </header>
+
+                        <p class="whitespace-pre-line text-[1.05em] leading-relaxed">{{ $question?->text }}</p>
+
+                        @if ($question?->imageUrl())
+                            <img src="{{ $question->imageUrl() }}"
+                                 alt="Gambar pendukung soal {{ $answer->position }}"
+                                 class="mt-4 max-h-72 rounded-md border border-line">
+                        @endif
+
+                        @if ($options !== [])
+                            <fieldset class="mt-5 space-y-2">
+                                <legend class="sr-only">Pilihan jawaban soal {{ $answer->position }}</legend>
+
+                                @foreach ($options as $label => $optionText)
+                                    {{-- Pilihan yang sedang aktif memakai navy brand
+                                         (DESIGN_SYSTEM.md § 10) dan `autosave.js`
+                                         `paintOptionHighlight()` berpindah ikut
+                                         dengan kelas yang sama persis ini. --}}
+                                    <label data-option
+                                           data-label="{{ $label }}"
+                                           @class([
+                                               'flex cursor-pointer items-start gap-3 rounded-md border border-line px-4 py-3 transition-colors hover:bg-muted',
+                                               'border-brand bg-brand/5' => $answer->answer === $label,
+                                           ])>
+                                        <input type="radio"
+                                               name="question-{{ $question?->id }}"
+                                               value="{{ $label }}"
+                                               @checked($answer->answer === $label)
+                                               class="mt-0.5 h-4 w-4 border-line text-brand focus:ring-brand">
+                                        <span class="min-w-0">
+                                            <span class="mr-1 font-semibold">{{ $label }}.</span>{{ $optionText }}
+                                        </span>
+                                    </label>
+                                @endforeach
+                            </fieldset>
+                        @else
+                            <label class="mt-5 block">
+                                <span class="sr-only">Jawaban uraian soal {{ $answer->position }}</span>
+                                <textarea data-essay
+                                          data-question-id="{{ $question?->id }}"
+                                          rows="6"
+                                          maxlength="2000"
+                                          class="w-full rounded-md border border-line bg-neutral px-3 py-2 text-[1em] leading-relaxed focus:border-brand"
+                                          placeholder="Tulis jawaban Anda di sini ...">{{ $answer->answer }}</textarea>
+                            </label>
+                        @endif
+                    </article>
+                @empty
+                    <x-alert variant="warning" title="Belum ada soal">
+                        Paket ujian ini belum berisi soal. Hubungi pengawas.
+                    </x-alert>
+                @endforelse
+            </div>
+        </div>
+
+        {{-- Kolom kanan: daftar nomor soal. Affordance navigasi, bukan
+             kontrol jawaban: isinya hanya membuka soal, jadi tidak ada
+             jalur kedua yang bisa menyalin jawaban tanpa lewat blok soal. --}}
+        @if ($total > 0)
+            <aside class="rounded-lg border border-line bg-neutral p-4 shadow-sm
+                          lg:sticky lg:top-6 lg:mt-0 mt-6">
+                <h2 class="text-sm font-semibold">Daftar Nomor Soal</h2>
+
+                <div class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Navigasi nomor soal">
+                    @foreach ($answers as $answer)
+                        @php
+                            // Urutan warna sesuai legenda di bawahnya:
+                            // ragu-ragu menang atas sekadar terjawab.
+                            // Konvensi EduLock: terjawab = navy brand,
+                            // ragu-ragu = amber, kosong = muted.
+                            $state = $answer->is_doubtful
+                                ? 'border-warning bg-warning text-white'
+                                : ($answer->answer !== null
+                                    ? 'border-brand bg-brand text-white'
+                                    : 'border-line bg-muted text-secondary');
+                        @endphp
+
+                        <button type="button"
+                                data-exam-nav
+                                data-position="{{ $answer->position }}"
+                                class="h-9 w-9 rounded-md border text-sm font-semibold transition-colors {{ $state }}"
+                                aria-label="Buka soal {{ $answer->position }}">{{ $answer->position }}</button>
+                    @endforeach
+                </div>
+
+                <p class="mt-4 flex flex-wrap gap-4 text-label text-secondary">
+                    <span class="flex items-center gap-1.5">
+                        <span class="h-3 w-3 rounded-sm border border-line bg-muted"></span> Belum dijawab
+                    </span>
+                    <span class="flex items-center gap-1.5">
+                        <span class="h-3 w-3 rounded-sm border border-brand bg-brand"></span> Sudah dijawab
+                    </span>
+                    <span class="flex items-center gap-1.5">
+                        <span class="h-3 w-3 rounded-sm border border-warning bg-warning"></span> Ragu-ragu
+                    </span>
+                </p>
+            </aside>
+        @endif
     </div>
 
-    {{-- Navigasi --}}
+    {{-- Navigasi antar soal + tombol aksi (footer layout) --}}
     <x-slot:navigation>
         <div class="flex flex-wrap items-center justify-between gap-4">
             <div class="flex items-center gap-2">
@@ -246,43 +311,6 @@
                 Kumpulkan Jawaban
             </x-button>
         </div>
-
-        {{-- Grid nomor soal. Ini affordance navigasi, bukan kontrol
-             jawaban: isinya hanya membuka soal, jadi tidak ada jalur
-             kedua yang bisa menyalin jawaban tanpa lewat blok soal. --}}
-        @if ($total > 0)
-            <div class="mt-4 flex flex-wrap gap-2" role="group" aria-label="Navigasi nomor soal">
-                @foreach ($answers as $answer)
-                    @php
-                        // Urutan warna sesuai legenda di bawahnya:
-                        // ragu-ragu menang atas sekadar terjawab.
-                        $state = $answer->is_doubtful
-                            ? 'border-warning bg-warning text-white'
-                            : ($answer->answer !== null
-                                ? 'border-tertiary bg-tertiary text-white'
-                                : 'border-line bg-surface text-secondary');
-                    @endphp
-
-                    <button type="button"
-                            data-exam-nav
-                            data-position="{{ $answer->position }}"
-                            class="h-9 w-9 rounded-md border text-sm font-semibold transition-colors {{ $state }}"
-                            aria-label="Buka soal {{ $answer->position }}">{{ $answer->position }}</button>
-                @endforeach
-            </div>
-
-            <p class="mt-3 flex flex-wrap gap-4 text-label text-secondary">
-                <span class="flex items-center gap-1.5">
-                    <span class="h-3 w-3 rounded-sm border border-line bg-surface"></span> Belum dijawab
-                </span>
-                <span class="flex items-center gap-1.5">
-                    <span class="h-3 w-3 rounded-sm border border-tertiary bg-tertiary"></span> Sudah dijawab
-                </span>
-                <span class="flex items-center gap-1.5">
-                    <span class="h-3 w-3 rounded-sm border border-warning bg-warning"></span> Ragu-ragu
-                </span>
-            </p>
-        @endif
     </x-slot:navigation>
 
     {{--

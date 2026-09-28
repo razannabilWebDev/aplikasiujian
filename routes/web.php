@@ -7,6 +7,9 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Exam\EntryController as ExamEntryController;
 use App\Http\Controllers\Exam\RoomController as ExamRoomController;
 use App\Http\Controllers\Exam\SessionController as ExamSessionController;
+use App\Http\Controllers\ExamController;
+use App\Http\Controllers\QuestionController;
+use App\Http\Controllers\QuestionImportController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -154,15 +157,45 @@ Route::middleware('auth')->group(function (): void {
             'phase' => 'Fase 2 (PRD) - Manajemen Soal & Ujian',
         ])->name('subjects.index');
 
-        Route::view('questions', 'coming-soon', [
-            'title' => 'Bank Soal',
-            'phase' => 'Fase 2 (PRD) - Manajemen Soal & Ujian',
-        ])->name('questions.index');
+        /*
+         * Bank Soal (PRD § 2D) — implementasi penuh, menggantikan placeholder.
+         * Akses Admin & Guru; kepemilikan per-guru dijaga QuestionPolicy.
+         */
+        Route::prefix('questions')->name('questions.')->group(function (): void {
+            Route::get('/', [QuestionController::class, 'index'])->name('index');
+            Route::get('create', [QuestionController::class, 'create'])->name('create');
+            Route::post('/', [QuestionController::class, 'store'])->name('store');
 
-        Route::view('exams', 'coming-soon', [
-            'title' => 'Kelola Ujian',
-            'phase' => 'Fase 2 (PRD) - Manajemen Soal & Ujian',
-        ])->name('exams.index');
+            /*
+             * Import Soal dari Word (PRD § 2C) — unggah → ekstraksi → pratinjau
+             * → simpan ke Bank Soal. `import/template` didaftarkan lebih dulu
+             * agar tidak tertangkap rute berparameter apa pun.
+             */
+            Route::get('import/template', [QuestionImportController::class, 'template'])->name('import.template');
+            Route::get('import', [QuestionImportController::class, 'create'])->name('import');
+            Route::post('import', [QuestionImportController::class, 'parse'])->name('import.parse');
+            Route::get('import/preview', [QuestionImportController::class, 'preview'])->name('import.preview');
+            Route::post('import/preview', [QuestionImportController::class, 'store'])->name('import.store');
+
+            Route::get('{question}/edit', [QuestionController::class, 'edit'])->name('edit');
+            Route::put('{question}', [QuestionController::class, 'update'])->name('update');
+            Route::delete('{question}', [QuestionController::class, 'destroy'])->name('destroy');
+        });
+
+        /*
+         * Kelola Ujian (PRD § 2E) — CRUD + token PIN, menggantikan placeholder.
+         * Akses Admin & Guru; kepemilikan per-guru dijaga ExamPolicy, dan
+         * ujian yang sudah punya sesi siswa tidak bisa dihapus maupun diubah
+         * jadwal/paket soalnya.
+         */
+        Route::prefix('exams')->name('exams.')->group(function (): void {
+            Route::get('/', [ExamController::class, 'index'])->name('index');
+            Route::get('create', [ExamController::class, 'create'])->name('create');
+            Route::post('/', [ExamController::class, 'store'])->name('store');
+            Route::get('{exam}/edit', [ExamController::class, 'edit'])->name('edit');
+            Route::put('{exam}', [ExamController::class, 'update'])->name('update');
+            Route::delete('{exam}', [ExamController::class, 'destroy'])->name('destroy');
+        });
 
         Route::view('reports', 'coming-soon', [
             'title' => 'Rekap Nilai & Pelanggaran',

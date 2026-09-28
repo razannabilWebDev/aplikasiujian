@@ -1,16 +1,22 @@
 /**
- * Guard ringan ruang ujian (sub-tahap 1B3a).
+ * Guard ruang ujian (sub-tahap 1B3a + 1B3b).
  *
  * Mencegah, mencatat, lalu memberi tahu SEKALI. Tidak ada satu pun
- * daqui yang menutup sesi: `{type}right_click`, `{type}copy`,
- * `{type}text_cut`, `{type}paste`, dan `{type}selection_blocked` semuanya
- * berbobot 0, jadi `violation_count` tidak bergerak sama sekali.
+ * handler yang menutup sesi:
+ *
+ *  - 1B3a (BLOKIR, bobot 0): `{type}right_click`, `{type}copy`,
+ *    `{type}text_cut`, `{type}paste`, `{type}selection_blocked` --
+ *    dicegah total di client, dan `violation_count` tidak bergerak.
+ *  - 1B3b (DETEKSI, bobot 1): `{type}tab_switch`, `{type}fullscreen_exit`,
+ *    `{type}window_blur`, `{type}devtools` -- tidak bisa dicegah, hanya
+ *    diamati; tetap dicatat sebagai log bobot 1 (Catatan Teknis № 28).
+ *
  * Auto-submit 3-strike sudah dimatikan; pemicunya hanya `deadline` habis
  * dan client diam lebih dari 60 detik (sub-tahap 1C).
  *
  * Aturan yang tidak boleh dilanggar:
  *
- *  - PENCEGARAAN. Semua listener dipasang di `document` dalam fase
+ *  - PENCEGAHAN. Semua listener dipasang di `document` dalam fase
  *    BUBBLE, bukan di elemen soal. Kalau dipasang di elemen soal, siswa
  *    tinggal menyalin teks soal dengan listener yang belum terpasang --
  *    listener ditambahkan saat DOM siap, dan `user-select: none` baru
@@ -22,6 +28,12 @@
  *    memindahkan kursor di dalam jawabannya sendiri, dan yang lebih buruk
  *    `user-select: none` di area soal ikut mematikan seleksi di dalam
  *    `textarea` pada sebagian peramban. Sisanya tetap tercatat.
+ *
+ *  - DETEKSI TANPA TOAST. Deteksi bobot 1 (pindah tab, keluar fullscreen,
+ *    kehilangan fokus) dicatat senyap: siswa tidak diberi tahu jatahnya
+ *    (keputusan № 25) dan deretan notifikasi hanya menambah distraksi.
+ *    Hanya `devtools` yang dapat ditahan `preventDefault()` yang
+ *    mendapat satu toast, seragam dengan blok lain.
  *
  *  - DIAM SAAT GAGAL. Kesalahan pengiriman tidak pernah jadi toast.
  *    429 di sini berarti kuota `exam-poll` habis, dan memberi tahu siswa
@@ -96,6 +108,32 @@ function isEditableTarget(target) {
 }
 
 /**
+ * Apakah kombinasi tombol ini mencoba membuka alat pengembang?
+ *
+ * F12 dan Ctrl/⌘+Shift+I/J/C tidak bisa diblokir total (DevTools tetap
+ * bisa dibuka lewat menu peramban), tapi `preventDefault()` menahan
+ * sebagian besar jalan pintas pada Chrome, Edge, dan Firefox — persis
+ * niat Catatan Teknis № 28: diblokir sebaik mungkin, dan tetap dicatat
+ * (bobot 1) supaya ada jejaknya.
+ *
+ * `Ctrl+Shift+C` (inspeksi elemen) ikut dianggap devtools. Saat fokus di
+ * `textarea` ini tidak mengganggu pengetikan karena kombinasi tersebut
+ * tidak punya arti teks di peramban.
+ *
+ * @param {KeyboardEvent} event
+ * @returns {boolean}
+ */
+function isDevtoolsShortcut(event) {
+    if (event.key === 'F12') {
+        return true;
+    }
+
+    return (event.ctrlKey || event.metaKey)
+        && event.shiftKey
+        && (event.key === 'I' || event.key === 'J' || event.key === 'C');
+}
+
+/**
  * Pasang guard.
  *
  * @param {{config?: Object}} options `config` dioper agar blok
@@ -142,6 +180,13 @@ export function installGuard({ config = null } = {}) {
 
     let stopped = false;
     let timer = null;
+
+    /*
+     * Penunda pemeriksaan `window_blur` (lihat `onWindowBlur`). Disimpan
+     * supaya bisa dibatalkan di `stop()` -- kalau sesi final di detik yang
+     * sama dengan blur, catatan basi tidak boleh menyala setelah mati.
+     */
+    let blurCheckTimer = null;
 
     function dispatch(entry, { keepalive = false } = {}) {
         /*
@@ -210,12 +255,27 @@ export function installGuard({ config = null } = {}) {
     }
 
     function onVisibilityChange() {
-        if (document.visibilityState === 'hidden') {
-            flush();
+        if (document.visibilityState !== 'hidden') {
+            return;
         }
+
+        /*
+         * Dokumen tersembunyi = siswa tidak sedang melihat ujian (bobot
+         * 1, `tab_switch`). Ini tidak bisa dicegah -- hanya diamati --
+         * jadi dicatat tanpa toast. `pump()` mengirim lewat throttle
+         * global yang sama dengan jenis lain, lalu `flush()` tetap
+         * mengosongkan antrean lain dengan `keepalive`.
+         */
+        throttle.record('tab_switch');
+
+        pump();
+
+        flush();
     }
 
-    const handlers = BLOCKED_EVENTS.map(({ event, type, message }) => {
+    const attached = [];
+
+    BLOCKED_EVENTS.forEach(({ event, type, message }) => {
         const handler = (domEvent) => {
             if (stopped) {
                 return;
@@ -241,8 +301,103 @@ export function installGuard({ config = null } = {}) {
 
         document.addEventListener(event, handler);
 
-        return { event, handler };
+        attached.push({ event, handler });
     });
+
+    /*
+     * Jalan pintas alat pengembang (F12 / Ctrl+Shift+I/J/C). Satu-satunya
+     * deteksi yang tetap bisa ditahan `preventDefault()`, jadi mendapat
+     * satu toast per sesi -- seragam dengan blok lain. Kalau tidak dapat
+     * ditahan (mis. sudah di dalam DevTools), setidaknya tercatat bobot 1.
+     */
+    const keydownHandler = (domEvent) => {
+        if (stopped) {
+            return;
+        }
+
+        if (!isDevtoolsShortcut(domEvent)) {
+            return;
+        }
+
+        domEvent.preventDefault();
+
+        if (!notified.has('devtools')) {
+            notified.add('devtools');
+
+            Toast.warning('Alat pengembang dinonaktifkan selama ujian berlangsung.', 'Aksi dinonaktifkan');
+        }
+
+        throttle.record('devtools');
+
+        pump();
+    };
+
+    document.addEventListener('keydown', keydownHandler);
+
+    attached.push({ event: 'keydown', handler: keydownHandler });
+
+    /*
+     * Keluar layar penuh (bobot 1). Ruang ujian sengaja TIDAK memaksa
+     * fullscreen (Catatan Teknis № 28) -- yang dicatat hanya saat siswa
+     * benar-benar keluar dari mode layar penuh yang ia buka sendiri
+     * (F11 / tombol fullscreen peramban). Saat `fullscreenchange` datang
+     * karena MASUK fullscreen, `fullscreenElement` terisi dan dilewati.
+     */
+    const fullscreenHandler = () => {
+        if (stopped) {
+            return;
+        }
+
+        const active = document.fullscreenElement ?? document.webkitFullscreenElement;
+
+        if (active) {
+            return;
+        }
+
+        throttle.record('fullscreen_exit');
+
+        pump();
+    };
+
+    document.addEventListener('fullscreenchange', fullscreenHandler);
+
+    attached.push({ event: 'fullscreenchange', handler: fullscreenHandler });
+
+    /*
+     * Jendela kehilangan fokus (bobot 1), dengan dedupe terhadap
+     * `tab_switch`: pindah tab memicu `blur` DAN
+     * `visibilitychange -> hidden` hampir bersamaan. Mencatat keduanya
+     * akan menggandakan counter untuk satu aksi fisik. Maka `blur`
+     * ditunda satu macrotask -- kalau setelahnya dokumen ternyata
+     * tersembunyi, cukup `tab_switch` yang tercatat; kalau tidak (fokus
+     * pindah ke chrome peramban / DevTools yang menempel), barulah
+     * `window_blur` dicatat.
+     */
+    const onWindowBlur = () => {
+        if (stopped) {
+            return;
+        }
+
+        if (blurCheckTimer !== null) {
+            window.clearTimeout(blurCheckTimer);
+        }
+
+        blurCheckTimer = window.setTimeout(() => {
+            blurCheckTimer = null;
+
+            if (stopped || document.visibilityState === 'hidden') {
+                return;
+            }
+
+            throttle.record('window_blur');
+
+            pump();
+        }, 0);
+    };
+
+    window.addEventListener('blur', onWindowBlur);
+
+    attached.push({ event: 'blur', handler: onWindowBlur, target: window });
 
     /*
      * Dua peristiwa, satu funsinya. `visibilitychange` lebih andal
@@ -252,6 +407,9 @@ export function installGuard({ config = null } = {}) {
      */
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('pagehide', flush);
+
+    attached.push({ event: 'visibilitychange', handler: onVisibilityChange });
+    attached.push({ event: 'pagehide', handler: flush, target: window });
 
     return {
         /**
@@ -267,12 +425,14 @@ export function installGuard({ config = null } = {}) {
                 timer = null;
             }
 
-            handlers.forEach(({ event, handler }) => {
-                document.removeEventListener(event, handler);
-            });
+            if (blurCheckTimer !== null) {
+                window.clearTimeout(blurCheckTimer);
+                blurCheckTimer = null;
+            }
 
-            document.removeEventListener('visibilitychange', onVisibilityChange);
-            window.removeEventListener('pagehide', flush);
+            attached.forEach(({ event, handler, target = document }) => {
+                target.removeEventListener(event, handler);
+            });
         },
     };
 }

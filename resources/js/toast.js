@@ -4,13 +4,14 @@
  * Semua teks ditulis lewat `textContent`, bukan `innerHTML`, supaya pesan
  * dari server tidak bisa menjadi vektor XSS.
  *
- * Palet warna mengikuti design.md: Success Hijau, Warning Kuning, Danger Merah.
+ * Palet warna mengikuti DESIGN_SYSTEM.md § 18: hijau = sukses, amber =
+ * perhatian, merah = kritis, biru = informasional.
  */
 
 const TONES = {
     info: {
-        accent: 'border-tertiary/30',
-        bar: 'bg-tertiary',
+        accent: 'border-info/30',
+        bar: 'bg-info',
         title: 'text-primary',
     },
     success: {
@@ -46,10 +47,11 @@ function showToast(options = {}) {
     const tone = TONES[type] ?? TONES.info;
 
     const toast = document.createElement('div');
-    // Flat design: border tipis + aksen kiri, tanpa drop shadow tebal.
+    // DESIGN_SYSTEM.md § 21 — toast yang melayang di atas konten memakai
+    // `shadow-md`, satu level lebih tinggi dari `shadow-sm` yang dipakai kartu.
     toast.className = [
         'pointer-events-auto flex w-full gap-3 overflow-hidden rounded-md border bg-neutral',
-        'p-4 text-sm shadow-[0_1px_3px_rgba(0,0,0,0.05)]',
+        'p-4 text-sm shadow-md',
         'animate-[toast-in_150ms_ease-out]',
         tone.accent,
     ].join(' ');
