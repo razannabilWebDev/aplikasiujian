@@ -195,27 +195,12 @@ final class QuestionImportTest extends TestCase
 
         $questions = (new WordQuestionParser)->parse($path);
 
-        $this->assertCount(4, $questions);
-
-        // PG 1 — tanpa gambar, kunci global pertama.
+        $this->assertCount(2, $questions);
         $this->assertSame(QuestionType::MultipleChoice->value, $questions[0]['type']);
         $this->assertSame(['A', 'B', 'C', 'D'], array_keys($questions[0]['options']));
         $this->assertSame('B', $questions[0]['key']);
-        $this->assertNull($questions[0]['image_path']);
-
-        // PG 2 — contoh bergambar: gambar bawaan template ikut terekstrak.
-        $this->assertSame(QuestionType::MultipleChoice->value, $questions[1]['type']);
-        $this->assertSame(['A', 'B', 'C', 'D'], array_keys($questions[1]['options']));
-        $this->assertSame('C', $questions[1]['key']);
-        $this->assertNotNull($questions[1]['image_path']);
-        $this->assertStringStartsWith('questions/', $questions[1]['image_path']);
-        $this->assertTrue(Storage::disk('public')->exists($questions[1]['image_path']));
-
-        // Essay 1 & 2 — tanpa opsi, kunci kosong.
-        $this->assertSame(QuestionType::Essay->value, $questions[2]['type']);
-        $this->assertSame([], $questions[2]['options']);
-        $this->assertSame(QuestionType::Essay->value, $questions[3]['type']);
-        $this->assertSame([], $questions[3]['options']);
+        $this->assertSame(QuestionType::Essay->value, $questions[1]['type']);
+        $this->assertSame([], $questions[1]['options']);
 
         @unlink($path);
     }

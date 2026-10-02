@@ -88,15 +88,7 @@
                 </li>
                 <li class="flex gap-2">
                     <span class="font-medium text-brand-ink">4.</span>
-                    Kunci: baris <code class="rounded bg-muted px-1.5 py-0.5 text-primary">Kunci Jawaban: B</code> di dalam blok soal, atau kumpulan di akhir dokumen urut nomor, misal <code class="rounded bg-muted px-1.5 py-0.5 text-primary">Kunci Jawaban: B, C</code>
-                </li>
-                <li class="flex gap-2">
-                    <span class="font-medium text-brand-ink">5.</span>
-                    Soal bergambar: sisipkan gambar di dalam blok soal — <b>gambar pertama</b> tiap soal yang disimpan
-                </li>
-                <li class="flex gap-2">
-                    <span class="font-medium text-brand-ink">6.</span>
-                    Batas unggah: maksimal <b>100 soal</b> per berkas · berkas maksimal 5 MB
+                    Kunci ditulis sebagai baris <code class="rounded bg-muted px-1.5 py-0.5 text-primary">Kunci Jawaban: B</code> di akhir dokumen
                 </li>
             </ul>
             <p class="mt-3 text-caption text-secondary">

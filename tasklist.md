@@ -982,27 +982,6 @@ setiap akhir ronde verifikasi, agar ronde berikutnya mulai dari nol.
 >     ke siswa diatur `show_score` pada 3B (diuji dengan
 >     `assertJsonMissingPath('state.score')`).
 
-> 35. **Template baku & panduan import diperkaya (perbaikan 2C 2026-09-29).**
->     `WordQuestionParser::buildTemplate()` kini memuat **2 PG + 2 essay** dan
->     salah satu PG memakai gambar (segitiga) agar guru melihat langsung bahwa
->     soal bergambar terdeteksi (badge "memuat gambar" + pratinjau menampilkan
->     `<img>`). Detail yang dikunci: (a) **Aset gambar template
->     `resources/images/template/segitiga.png` di-generate tanpa `ext-gd`**
->     (skrip sekali pakai menulis chunk PNG: IHDR/IDAT via `gzcompress`/IEND +
->     CRC32 `pack('N', crc32(...))`), dibaca `resource_path()` oleh PhpWord
->     `addImage()` — bebas GD, konsisten dengan pilihan `phpoffice/phpword
->     ^1.1`. (b) **Instruksi template kini menyebut aturan gambar** ("gambar
->     pertama tiap soal yang disimpan; gambar berikutnya diabaikan", № 33d),
->     batas 100 soal / 5 MB, dan kunci inline-vs-kumpulan-akhir (garis contoh
->     tidak ikut terbaca sebagai kunci karena diawali "- " — regex global kunci
->     terikat awal baris). (c) **Kunci global contoh jadi "Kunci Jawaban: B, C"**
->     urut PG 1 (12×8 → B) dan PG 2 (segitiga → C); essay 3-4 tanpa kunci. (d)
->     **Test round-trip diperluas** menjadi `assertCount(4)` + asersi PG
->     bergambar menghasilkan `image_path` yang ada di disk faked — bukti end-to-
->     end bahwa gambar bawaan template turut terekstrak. Hanya `WordQuestionParser`,
->     `import.blade.php`, dan test yang berubah; parser/controller/penyimpanan
->     tetap (gambar sudah didukung sejak 2C, № 33c-d).
-
 ## 1B0 — Migrasi UI ke `DESIGN_SYSTEM.md` (Sub-tahap, Selesai)
 
 > **Nol perubahan backend:** tidak ada migration, model, controller, route,
@@ -1251,15 +1230,6 @@ setiap akhir ronde verifikasi, agar ronde berikutnya mulai dari nol.
    pratinjau wajib unggah dulu · sesi tidak bocor antar guru · validasi
    store (PG tanpa kunci/opsi, uraian dilarang bawa opsi/kunci, minimal
    satu soal).
-
-> **Pemeliharaan 2026-09-29** (Catatan Teknis № 35): `buildTemplate()` dan
-> panduan halaman import diperkaya — sekarang **2 PG + 2 essay**, salah satu
-> PG memakai gambar (segitiga, aset `resources/images/template/segitiga.png`,
-> di-generate tanpa `ext-gd` lewat skrip sekali pakai), instruksi diperinci
-> (gambar: pertama per soal yang disimpan; batas 100 soal/5 MB; kunci inline
-> vs kumpulan akhir) dan panduan `import.blade.php` jadi 6 poin. Test
-> round-trip diperluas: `assertCount(4)` + asersi gambar template ikut
-> terekstrak (`image_path`). **190 test / 863 assertion hijau.**
 
 ## 3A — Auto-Grading & Nilai Sesi (Sub-tahap, Selesai — 2026-09-29)
 
