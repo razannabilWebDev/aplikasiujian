@@ -1087,6 +1087,26 @@ setiap akhir ronde verifikasi, agar ronde berikutnya mulai dari nol.
 >     `import.blade.php`, dan test yang berubah; parser/controller/penyimpanan
 >     tetap (gambar sudah didukung sejak 2C, № 33c-d).
 
+> 36. **Prasyarat platform import Word (perbaikan 2C 2026-10-03).** Fitur
+>     .docx tidak berjalan di mesin hasil `git clone` karena `vendor/`,
+>     `.env`, `public/storage`, dan `node_modules/` memang di-ignore Git —
+>     bukan bug kode. Paling sering: **`ext-zip` (ZipArchive) tidak aktif**,
+>     padahal `.docx` adalah paket ZIP/OOXML yang wajib dibuka dengannya.
+>     Yang dikunci: (a) **`composer.json` `require` menyatakan `ext-zip`,
+>     `ext-dom`, `ext-xml`, `ext-mbstring`** agar `composer install` gagal
+>     cepat dan jelas bila platform kurang — `composer.lock` ikut
+>     disinkronkan (`composer update --lock --no-install`). (b)
+>     **`WordQuestionParser::loadDocument()` memeriksa `class_exists(ZipArchive)`
+>     lebih dulu** dan melempar pesan eksplisit ("aktifkan `extension=zip`"),
+>     terpisah dari pesan "dokumen rusak" agar guru tidak disesatkan. (c)
+>     **`README.md` bukan lagi template Laravel** — memuat prasyarat, tabel
+>     ekstensi, urutan setup (`composer install` → `.env` → `key:generate` →
+>     `migrate` → `storage:link` → `npm run build`), dan bagian troubleshooting
+>     5 langkah. (d) `.env.example` menjelaskan gambar soal disimpan ke disk
+>     `public` + ingatan `storage:link`. Tidak ada perubahan pada logika
+>     parser untuk dokumen valid, route, controller, Form Request, UI, atau
+>     skema; 29 test `QuestionImportTest` tetap hijau.
+
 ## 1B0 — Migrasi UI ke `DESIGN_SYSTEM.md` (Sub-tahap, Selesai)
 
 > **Nol perubahan backend:** tidak ada migration, model, controller, route,
@@ -1679,6 +1699,43 @@ setiap akhir ronde verifikasi, agar ronde berikutnya mulai dari nol.
 > nama field kurung siku, alur simpan ala peramban, formulir terpotong,
 > pesan kustom saat rule dasar gagal, teks import bebas `<p>`/`<br>`),
 > `pint --test` 102 file bersih.
+
+> **Perbaikan 2C 2026-10-03 — import .docx gagal di komputer hasil `git clone`.**
+>
+> **Sebabnya.** Fitur import Word bergantung pada hal yang **tidak ikut
+> di-commit GitHub**: (a) `vendor/` di-ignore (`.gitignore` → `/vendor`),
+> sehingga `phpoffice/phpword` tidak ada sampai `composer install`; (b)
+> `public/storage` di-ignore (`/public/storage`) dan butuh `storage:link` agar
+> gambar soal (`Storage::disk('public')`) bisa diakses; (c) `.env` di-ignore
+> dan wajib disalin + `key:generate`; dan (d) **ekstensi PHP `ext-zip`**
+> (kelas `ZipArchive`) harus aktif — `.docx` adalah paket ZIP/OOXML, jadi
+> tanpa `zip` PhpWord tidak bisa membuka berkasnya sama sekali. Di mesin
+> pengembang semua itu sudah ada; di mesin baru tidak. Itu sebabnya hanya
+> fitur docx yang gagal.
+>
+> **Perbaikan (setup & diagnosa, tanpa mengubah logika parser).**
+> (a) `composer.json` → `require` kini menyatakan `ext-dom`, `ext-mbstring`,
+> `ext-xml`, `ext-zip` sehingga `composer install` gagal cepat dengan pesan
+> jelas bila platform kurang, bukan baru meledak saat guru mengunggah.
+> `composer.lock` disinkronkan (`composer update --lock --no-install`).
+> (b) `WordQuestionParser::loadDocument()` menambah guard `ext-zip` di awal:
+> pesan `RuntimeException` eksplisit menyuruh mengaktifkan `extension=zip`
+> di `php.ini` (dipisahkan dari pesan "dokumen rusak" yang menyesatkan).
+> (c) `README.md` ditulis ulang dari template bawaan Laravel menjadi panduan
+> setup proyek: prasyarat, tabel ekstensi PHP wajib, langkah
+> `composer install` → `.env` → `key:generate` → `migrate` → **`storage:link`**
+> → `npm run build`, dan bagian *Troubleshooting: Import Word (.docx) tidak
+> jalan* dengan 5 pemeriksaan berurutan. (d) `.env.example` diberi komentar
+> yang menjelaskan gambar soal disimpan ke disk `public` + ingatan
+> `storage:link`.
+>
+> **File berubah:** `composer.json`, `composer.lock`,
+> `app/Services/WordQuestionParser.php`, `README.md`, `.env.example`,
+> `tasklist.md`. **Nol perubahan pada:** `prd.md`, `DESIGN_SYSTEM.md`,
+> migration, seeder, route, controller, Form Request, `HtmlSanitizer`,
+> skema tabel, UI/Blade. Perilaku parser untuk dokumen valid tidak berubah.
+> ✅ **29 test `QuestionImportTest` / 178 assertion hijau**, `composer validate`
+> bersih, `pint` bersih. Tidak ada kontrak DOM/string yang diubah.
 
 ## 3A — Auto-Grading & Nilai Sesi (Sub-tahap, Selesai — 2026-09-29)
 
