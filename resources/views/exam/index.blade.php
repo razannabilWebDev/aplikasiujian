@@ -6,7 +6,14 @@
      * Satu-satunya jalan masuk ke ruang ujian adalah kode token yang
      * diberikan pengawas (PRD § 2E). Kalau tombolnya ada, token berhenti
      * menjadi syarat akses.
+     *
+     * Baris nilai pada "Riwayat Ujian Saya" mengikuti PRD § 2F
+     * ("Visibilitas Nilai"): `exams.show_score` menentukan angka nilai yang
+     * dirender, sementara badge STATUS hasil selalu tampil. Siswa berhak tahu
+     * dia lulus atau perlu remedial; yang ditahan guru hanyalah angkanya.
      */
+    use App\Enums\ResultStatus;
+    use App\Support\Poin;
 @endphp
 
 <x-layouts.app title="Ujian Tersedia"
@@ -121,7 +128,57 @@
 
                     <ul class="divide-y divide-line">
                         @foreach ($sessions as $item)
-                            <li class="flex flex-wrap items-center justify-between gap-4 px-6 py-4">
+                            @php
+                                /*
+                                 * Dihitung sekali per baris, bukan di dalam
+                                 * tiap `@if`: `fromSession()` membaca
+                                 * agregat `answers_ungraded` dan
+                                 * `passing_score`, jadi memanggilnya dua kali
+                                 * hanya demi satu badge berarti mengulang
+                                 * pekerjaan yang sama.
+                                 *
+                                 * `$hasil` null berarti sesi belum dinilai,
+                                 * jadi tidak ada angka maupun status hasil
+                                 * untuk ditampilkan. Sesi berjalan belum
+                                 * punya `score` sama sekali -- yang belum
+                                 * dihitung belum bisa disembunyikan, dan
+                                 * menampilkan "Nilai belum dipublikasikan
+                                 * guru" di sana akan berboh.
+                                 */
+                                $hasil = $item->isGraded()
+                                    ? ResultStatus::fromSession($item)
+                                    : null;
+
+                                $tampilNilai = $hasil !== null && $item->scoreVisibleToStudent();
+
+                                /*
+                                 * `percentage()` membagi dengan `max_score`
+                                 * seluruh paket, bukan poin yang sudah dinilai,
+                                 * jadi sesi beruraian yang belum dinilai tidak
+                                 * terlihat 100%.
+                                 */
+                                $persentase = $tampilNilai
+                                    ? ResultStatus::percentage($item)
+                                    : null;
+
+                                /*
+                                 * Kalimatnya dirakit utuh di PHP, bukan
+                                 * dipecah antarbaris di dalam markup, supaya
+                                 * kalimat ini utuh dalam satu tag -- Blade
+                                 * dan `assertSee()` sama-sama tidak bisa
+                                 * memotongnya di antara baris.
+                                 */
+                                $teksNilai = match (true) {
+                                    ! $tampilNilai => 'Nilai belum dipublikasikan guru',
+                                    $persentase === null => 'Nilai '.Poin::format($item->score)
+                                        .' dari '.Poin::format($item->max_score).' poin',
+                                    default => 'Nilai '.Poin::format($item->score)
+                                        .' dari '.Poin::format($item->max_score)
+                                        .' poin · '.number_format($persentase, 1, ',', '.').'%',
+                                };
+                            @endphp
+
+                            <li class="flex flex-wrap items-start justify-between gap-4 px-6 py-4">
                                 <div class="min-w-0">
                                     <p class="font-medium">
                                         {{ $item->exam?->title ?? 'Ujian tidak tersedia' }}
@@ -131,11 +188,36 @@
                                         &middot; {{ $item->answered_answers_count }} dari
                                         {{ $item->answers_count }} soal terjawab
                                     </p>
+
+                                    @if ($hasil !== null)
+                                        {{-- Teks, bukan "—": siswa harus tahu
+                                             ini keputusan guru, bukan angka yang
+                                             hilang atau gagal dihitung. --}}
+                                        <p class="mt-1 text-label text-secondary">{{ $teksNilai }}</p>
+                                    @endif
                                 </div>
 
-                                <x-badge :variant="$item->status->isActive() ? 'info' : 'neutral'">
-                                    {{ $item->status->label() }}
-                                </x-badge>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    @if ($hasil !== null)
+                                        {{-- Status hasil tetap muncul saat
+                                             angkanya disembunyikan: keputusan
+                                             produknya "hanya angka yang
+                                             disembunyikan".
+
+                                             `data-result-status` adalah hook
+                                             untuk test. Kata "Lulus" juga
+                                             muncul di kalimat lain, jadi test
+                                             tidak boleh mencari teks label. --}}
+                                        <x-badge :variant="$hasil->badgeVariant()"
+                                                 :data-result-status="$hasil->value">
+                                            {{ $hasil->label() }}
+                                        </x-badge>
+                                    @endif
+
+                                    <x-badge :variant="$item->status->isActive() ? 'info' : 'neutral'">
+                                        {{ $item->status->label() }}
+                                    </x-badge>
+                                </div>
                             </li>
                         @endforeach
                     </ul>

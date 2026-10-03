@@ -63,9 +63,20 @@ return [
     | will be used by the PHP date and date-time functions. The timezone
     | is set to "UTC" by default as it is suitable for most use cases.
     |
+    | WAJIB lewat env(): nilai ini diteruskan ke `date_default_timezone_set()`
+    | oleh LoadConfiguration, jadi satu-satunya penentu zona waktu seluruh
+    | aplikasi -- termasuk `now()` dan `Carbon::parse()` atas string
+    | `datetime-local` dari form jadwal ujian.
+    |
+    | Dulu ditulis hardcode `'UTC'`, sehingga `APP_TIMEZONE` di .env mati dan
+    | jam dinding yang diketik guru (WIB) dibandingkan dengan `now()` dalam
+    | UTC: jendela 1 jam ke depan terbaca masih 7 jam di depan, ujian tetap
+    | "Terjadwal", dan siswa tidak bisa masuk. Kalau nilai ini berubah, seluruh
+    | tanggal di aplikasi ikut berubah maknanya -- bukan hanya tampilannya.
+    |
     */
 
-    'timezone' => 'UTC',
+    'timezone' => env('APP_TIMEZONE', 'UTC'),
 
     /*
     |--------------------------------------------------------------------------

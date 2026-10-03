@@ -62,12 +62,27 @@ class EntryController extends Controller
             ->orderBy('end_time')
             ->get();
 
+        /*
+         * `with('exam:...')` memuat `show_score` + `passing_score` di samping
+         * `title`. Ketiganya wajib: `show_score` jadi gerbang
+         * `ExamSession::scoreVisibleToStudent()` (PRD § 2F) dan `passing_score`
+         * dipakai `ResultStatus::fromSession()` untuk memutuskan Lulus atau
+         * Remidial. Select list yang hanya `id,title` tidak error --
+         * `show_score` cuma dibaca `null` dan hasilnya "nilai tidak pernah
+         * muncul" tanpa jejak apa pun.
+         */
         $sessions = ExamSession::query()
-            ->with('exam:id,title')
+            ->with('exam:id,title,show_score,passing_score')
             ->withCount([
                 'answers',
                 'answers as answered_answers_count' => fn ($query) => $query
                     ->whereNotNull('answer'),
+                // Dipakai `ResultStatus::fromSession()` untuk membedakan
+                // "Perlu Dinilai Manual" dari "Lulus"/"Remidial". Tanpa ini
+                // agregatnya 0 dan sesi beruraian yang belum dinilai akan
+                // terbaca sudah tuntas.
+                'answers as answers_ungraded' => fn ($query) => $query
+                    ->whereNull('is_correct'),
             ])
             ->where('user_id', $student->id)
             ->latest('id')

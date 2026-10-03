@@ -27,6 +27,7 @@ use PhpOffice\PhpWord\IOFactory;
 use PhpOffice\PhpWord\PhpWord;
 use PhpOffice\PhpWord\Settings;
 use RuntimeException;
+use ZipArchive;
 
 /**
  * Ekstraksi butir soal dari dokumen Microsoft Word (.docx) — PRD § 2C
@@ -203,15 +204,206 @@ final class WordQuestionParser
         return $path;
     }
 
+    /**
+     * Baca dokumen dengan jalur pemulihan (salvage).
+     *
+     * Dokumen hasil ekspor generator tertentu — atau dokumen yang dibuat
+     * PhpWord dengan `Settings::$outputEscapingEnabled = false`, lihat
+     * catatan tasklist № 34(b) — memuat karakter `<` / `&` mentah di
+     * `word/document.xml`. XML itu jadi tidak well-formed, sehingga
+     * `DOMDocument::loadXML()` pada `vendor/phpoffice/phpword/.../XMLReader.php`
+     * melempar warning `StartTag: invalid element name`; di dalam Laravel
+     * warning itu naik jadi `ErrorException` (HTTP 500). Jadi dokumen
+     * keluaran alat lain bisa saja gagal total — perbaiki sekali di sini
+     * sebelum menyerah.
+     */
     private function loadDocument(string $docxPath): PhpWord
     {
-        $document = IOFactory::load($docxPath);
-
-        if (! $document instanceof PhpWord) {
+        /*
+         * Guard lebih dulu: .docx itu paket OOXML, yaitu ZIP yang diawali
+         * signature "PK". Kalau bukan, perbaikan XML tidak akan menolong dan
+         * pesan "XML rusak" justru menyesatkan — dokumen .doc lama, RTF, atau
+         * PDF yang hanya dipaksa ber ekstensi .docx harus disuruh dikonversi.
+         */
+        if (! $this->isZipPackage($docxPath)) {
             throw new RuntimeException('Dokumen bukan file Word (.docx) yang valid.');
         }
 
+        $document = $this->readDocument($docxPath);
+
+        if ($document !== null) {
+            return $document;
+        }
+
+        $repaired = $this->repairDocument($docxPath);
+
+        if ($repaired !== null) {
+            try {
+                $document = $this->readDocument($repaired);
+            } finally {
+                // Reader PhpWord menyalin media ke direktori temp-nya sendiri
+                // saat load, jadi berkas perbaikan boleh langsung dibuang.
+                @unlink($repaired);
+            }
+
+            if ($document !== null) {
+                return $document;
+            }
+        }
+
+        throw new RuntimeException(
+            'Dokumen .docx tidak dapat dibaca: isi word/document.xml rusak '
+            .'(karakter "<" atau "&" pada teks tidak di-escape). '
+            .'Buka lalu simpan ulang dokumen dari Microsoft Word '
+            .'(File → Save As → Word Document .docx), lalu unggah kembali.',
+        );
+    }
+
+    /**
+     * True bila berkas benar-benar paket ZIP — bukan .doc (OLE2), RTF, atau
+     * PDF yang hanya dipaksa ber ekstensi .docx.
+     */
+    private function isZipPackage(string $docxPath): bool
+    {
+        if (! is_readable($docxPath) || filesize($docxPath) < 2) {
+            return false;
+        }
+
+        $handle = @fopen($docxPath, 'rb');
+        if ($handle === false) {
+            return false;
+        }
+
+        $signature = fread($handle, 2);
+        fclose($handle);
+
+        return $signature === 'PK';
+    }
+
+    /**
+     * Coba baca dokumen; kembalikan null bila gagal ATAU hasil baca kosong
+     * (kasus XML rusak: reader tidak melempar, tapi tidak dapat memetakan
+     * satu pun elemen karena DOM-nya null).
+     *
+     * Warning internal PhpWord sengaja ditelan di sini — keputusan ada di
+     * tangan pemanggil (dokumen kosong = gagal), bukan di level warning.
+     * Tanpa ini `HandleExceptions` Laravel mengubah warning PHPUnit/CLI
+     * menjadi `ErrorException` sebelum logika ini sempat berjalan.
+     */
+    private function readDocument(string $docxPath): ?PhpWord
+    {
+        set_error_handler(static fn (): bool => true);
+
+        try {
+            $document = IOFactory::load($docxPath);
+        } catch (\Throwable) {
+            $document = null;
+        } finally {
+            restore_error_handler();
+        }
+
+        if (! $document instanceof PhpWord || $this->isEmptyDocument($document)) {
+            return null;
+        }
+
         return $document;
+    }
+
+    /**
+     * Dokumen tanpa satu pun elemen paragraf/tabel/gambar = tidak ada
+     * yang bisa diekstrak.
+     */
+    private function isEmptyDocument(PhpWord $document): bool
+    {
+        foreach ($document->getSections() as $section) {
+            if ($section->getElements() !== []) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Tulis ulang .docx dengan seluruh part XML di-escape ulang, lalu
+     * kembalikan path berkas hasil perbaikan (null bila tidak memungkinkan).
+     */
+    private function repairDocument(string $docxPath): ?string
+    {
+        if (! class_exists(ZipArchive::class)) {
+            return null;
+        }
+
+        $source = new ZipArchive;
+        if ($source->open($docxPath) !== true) {
+            return null;
+        }
+
+        $stub = tempnam(sys_get_temp_dir(), 'cbt-repair');
+        if ($stub === false) {
+            $source->close();
+
+            return null;
+        }
+
+        $target = $stub.'.docx';
+        @unlink($stub);
+
+        $targetZip = new ZipArchive;
+        if ($targetZip->open($target, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+            $source->close();
+            @unlink($target);
+
+            return null;
+        }
+
+        // Hanya part XML yang di-escape ulang; media (gambar/font) diteruskan
+        // mentah agar byte-nya tidak berubah.
+        for ($index = 0; $index < $source->numFiles; $index++) {
+            $name = $source->getNameIndex($index);
+            if ($name === false) {
+                continue;
+            }
+
+            $contents = $source->getFromIndex($index);
+            if ($contents === false) {
+                continue;
+            }
+
+            $targetZip->addFromString(
+                $name,
+                $this->isXmlPart($name) ? $this->escapeStrayMarkup($contents) : $contents,
+            );
+        }
+
+        $targetZip->close();
+        $source->close();
+
+        return is_file($target) ? $target : null;
+    }
+
+    private function isXmlPart(string $name): bool
+    {
+        return str_ends_with(strtolower($name), '.xml') || str_ends_with(strtolower($name), '.rels');
+    }
+
+    /**
+     * Escape karakter yang membuat XML tidak well-formed.
+     *
+     * `<` yang tidak memulai tag (mis. `2 < x`) → `&lt;`; `&` yang belum
+     * menjadi entity → `&amp;`. Urutan penting: `<` lebih dulu supaya
+     * `&lt;` yang baru dibuat tidak ter-escape dua kali (dilindungi
+     * negative lookahead pada langkah kedua).
+     */
+    private function escapeStrayMarkup(string $xml): string
+    {
+        $escaped = preg_replace('/<(?![a-zA-Z!\/?])/', '&lt;', $xml) ?? $xml;
+
+        return preg_replace(
+            '/&(?!(?:[a-zA-Z][a-zA-Z0-9]*|#\d+|#x[0-9a-fA-F]+);)/',
+            '&amp;',
+            $escaped,
+        ) ?? $escaped;
     }
 
     /**
@@ -333,7 +525,9 @@ final class WordQuestionParser
                 $html .= $this->textWithStyle($element);
                 $plain .= $this->textWithStyle($element);
             } elseif ($element instanceof TextBreak) {
-                $html .= '<br>';
+                // Pemisah baris (Shift+Enter di Word) disimpan sebagai baris
+                // baru, bukan `<br>` — konsisten dengan teks polos di atas.
+                $html .= "\n";
                 $plain .= "\n";
             } elseif ($element instanceof Image) {
                 $imagePath = $this->persistImage($element);
@@ -618,6 +812,16 @@ final class WordQuestionParser
     }
 
     /**
+     * Gabungkan bagian-bagian paragraf sebuah soal menjadi satu teks.
+     *
+     * SENGAJA TIDAK dibungkus `<p>`: `question.text` di seluruh aplikasi
+     * diperlakukan sebagai TEKS POLOS — ruang ujian (`exam/room.blade.php`)
+     * merendernya dengan `{{ }}` + `whitespace-pre-line`, dan pratinjau
+     * import menampilkannya apa adanya di dalam `<textarea>`. Dulu parser
+     * selalu emits `<p>...</p>`, sehingga guru harus menghapus tag itu
+     * manual sebelum menyimpan, dan siswa melihat `<p>` literal di layar
+     * ujian. Pemisah antar-bagian cukup baris baru.
+     *
      * @param  list<string>  $parts
      */
     private function joinParagraphs(array $parts): string
@@ -626,6 +830,6 @@ final class WordQuestionParser
             return '';
         }
 
-        return '<p>'.implode('</p><p>', $parts).'</p>';
+        return implode("\n", $parts);
     }
 }

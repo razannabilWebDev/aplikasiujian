@@ -42,6 +42,10 @@ class StoreExamRequest extends FormRequest
             'random_questions' => ['nullable', 'boolean'],
             'random_options' => ['nullable', 'boolean'],
             'show_score' => ['nullable', 'boolean'],
+            // KKM dalam persen 0–100. `nullable` (bukan default numerik)
+            // supaya "belum ditetapkan" tetap berbeda dari 0 — lihat
+            // ResultStatus::NoKkm.
+            'passing_score' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'question_ids' => ['required', 'array', 'min:1'],
             'question_ids.*' => ['integer', Rule::exists('questions', 'id')->whereNull('deleted_at')],
             'points' => ['array'],
@@ -90,6 +94,9 @@ class StoreExamRequest extends FormRequest
             'random_questions.boolean' => 'Nilai acak urutan soal tidak sah.',
             'random_options.boolean' => 'Nilai acak opsi jawaban tidak sah.',
             'show_score.boolean' => 'Nilai visibilitas skor tidak sah.',
+            'passing_score.numeric' => 'KKM harus berupa angka.',
+            'passing_score.min' => 'KKM minimal 0.',
+            'passing_score.max' => 'KKM maksimal 100.',
             'question_ids.required' => 'Pilih minimal satu soal untuk ujian ini.',
             'question_ids.array' => 'Daftar soal tidak sah.',
             'question_ids.min' => 'Pilih minimal satu soal untuk ujian ini.',

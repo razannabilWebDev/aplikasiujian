@@ -4,13 +4,17 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Exam;
 
+use App\Enums\ExamStatus;
 use App\Models\Exam;
 use App\Models\ExamQuestion;
 use App\Models\ExamSession;
 use App\Models\Question;
 use App\Models\StudentAnswer;
 use App\Models\User;
+use App\Services\ExamManagementService;
 use App\Services\ExamSessionService;
+use DOMDocument;
+use DOMXPath;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
@@ -120,6 +124,174 @@ class ExamEntryTest extends TestCase
             ->get(route('student.exams'))
             ->assertOk()
             ->assertDontSee('Ujian Besok Pagi');
+    }
+
+    /**
+     * REGRESI — guru membuat ujian dengan jendela "sekarang sampai 1 jam
+     * lagi", lalu siswa harus LANGSUNG bisa mengerjakan ujiannya.
+     *
+     * Jadwal dikirim persis seperti `<input type="datetime-local">`
+     * mengirimnya: string jam dinding TANPA zona. Dulu
+     * `config('app.timezone')` di-hardcode `'UTC'` sementara jam yang diketik
+     * guru adalah WIB, sehingga jendela itu terbaca 7 jam di depan — ujian
+     * tetap "Terjadwal", `ExamPolicy::join()` menolak, dan siswa tidak bisa
+     * masuk sama sekali.
+     */
+    public function test_ujian_jendela_satu_jam_dari_sekarang_langsung_bisa_dimasuki_siswa(): void
+    {
+        $guru = User::factory()->guru()->create();
+
+        $exam = app(ExamManagementService::class)->create([
+            'title' => 'Ulangan Dadakan',
+            'subject_id' => $this->exam->subject_id,
+            'description' => null,
+            'duration_minutes' => 60,
+            'start_time' => now()->subMinute()->format('Y-m-d\TH:i'),
+            'end_time' => now()->addHour()->format('Y-m-d\TH:i'),
+            'max_violations' => 3,
+            'random_questions' => '0',
+            'random_options' => '0',
+            'show_score' => '1',
+            'question_ids' => [$this->exam->questions()->firstOrFail()->id],
+        ], $guru->id);
+
+        $this->assertSame(ExamStatus::Ongoing, $exam->effectiveStatus());
+        $this->assertTrue($exam->isOpenForStudent());
+
+        // Daftar ujian siswa menampilkannya...
+        $this->actingAs($this->siswa)
+            ->get(route('student.exams'))
+            ->assertOk()
+            ->assertSee('Ulangan Dadakan');
+
+        // ...dan token-nya benar-benar bisa dipakai.
+        $this->actingAs($this->siswa)
+            ->from(route('student.exams'))
+            ->post(route('student.exams.start'), ['token' => $exam->token])
+            ->assertSessionHasNoErrors();
+
+        $session = ExamSession::query()
+            ->where('user_id', $this->siswa->id)
+            ->latest('id')
+            ->firstOrFail();
+
+        $this->assertSame($exam->id, $session->exam_id);
+        // Durasi 60 menit terpakai penuh, tidak terpotong jadi 0 atau negatif.
+        $this->assertTrue(
+            $session->deadline->greaterThan(now()->addMinutes(55)),
+            'Deadline terpotong: durasi 60 menit tidak terpakai utuh.',
+        );
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Sidebar siswa */
+    /* ---------------------------------------------------------------- */
+
+    /**
+     * Ambil seluruh entri menu di sidebar.
+     *
+     * Akar XPath-nya `//aside[@data-sidebar]//nav//a`, bukan `//a`: Log Out
+     * di sidebar adalah `<button>` di dalam `<form>` (bukan `<a>`), dan
+     * halaman lain bisa punya `<nav>` sendiri di area konten yang tidak ada
+     * hubungannya dengan navigasi utama.
+     *
+     * @return array<int, array{href: string, label: string, active: bool}>
+     */
+    private function menuLinks(string $html): array
+    {
+        $dom = new DOMDocument;
+        $dom->loadHTML($html, LIBXML_NOERROR | LIBXML_NOWARNING);
+
+        $nodes = (new DOMXPath($dom))->query('//aside[@data-sidebar]//nav//a');
+
+        $links = [];
+
+        foreach ($nodes as $node) {
+            $links[] = [
+                'href' => $node->getAttribute('href'),
+                'label' => trim((string) preg_replace('/\s+/u', ' ', $node->textContent)),
+                'active' => $node->getAttribute('aria-current') === 'page',
+            ];
+        }
+
+        return $links;
+    }
+
+    /**
+     * @param  array<int, array{href: string, label: string, active: bool}>  $links
+     * @return array<int, string>
+     */
+    private function activeLabels(array $links): array
+    {
+        return array_values(array_column(
+            array_filter($links, fn (array $link): bool => $link['active']),
+            'label',
+        ));
+    }
+
+    /**
+     * REGRESI — sidebar siswa punya hanya satu entri (Dasbor) sehingga
+     * halaman Ujian, yang route-nya sudah ada, hanya bisa dicapai lewat
+     * link teks inline di dasbor atau dengan mengetik URL. Tidak ada menu.
+     *
+     * Label diperiksa lewat `menuLinks()`, bukan `assertSee` atas teks
+     * mentah: kata "Ujian" juga muncul di dalam alert dasbor ("Ujian
+     * sedang berjalan"), jadi `assertSee('Ujian')` akan lolos bahkan saat
+     * menunya tidak ada.
+     */
+    public function test_sidebar_siswa_memuat_link_menu_ke_daftar_ujian(): void
+    {
+        $halaman = $this->actingAs($this->siswa)
+            ->get(route('student.dashboard'))
+            ->assertOk();
+
+        $links = $this->menuLinks($halaman->getContent());
+
+        $this->assertSame(['Dasbor', 'Ujian'], array_column($links, 'label'));
+        $this->assertSame(
+            [route('student.dashboard'), route('student.exams')],
+            array_column($links, 'href'),
+        );
+    }
+
+    /**
+     * REGRESI — penanda halaman aktif harus pindah-pindah menu, bukan
+     * menyala permanen di semua halaman siswa.
+     *
+     * Active state dibaca dari `aria-current="page"`, bukan dari kelas
+     * Tailwind: `x-menu-link` sudah menyediakan empat sinyal aktif sekaligus
+     * (DESIGN_SYSTEM.md § 24), dan `aria-current` yang paling stabil untuk
+     * diuji karena kelas warnanya bisa berubah kapan saja.
+     */
+    public function test_penanda_halaman_aktif_berpindah_sesuai_halaman_siswa(): void
+    {
+        $dasbor = $this->actingAs($this->siswa)
+            ->get(route('student.dashboard'))
+            ->assertOk();
+        $this->assertSame(['Dasbor'], $this->activeLabels($this->menuLinks($dasbor->getContent())));
+
+        $daftar = $this->actingAs($this->siswa)
+            ->get(route('student.exams'))
+            ->assertOk();
+        $this->assertSame(['Ujian'], $this->activeLabels($this->menuLinks($daftar->getContent())));
+    }
+
+    /**
+     * Menu sidebar siswa tidak boleh menampilkan pintasan yang hanya milik
+     * guru/admin — memverifikasi direktif @role di sidebar masih utuh
+     * setelah entri Ujian ditambahkan.
+     */
+    public function test_menu_sidebar_siswa_tidak_menampilkan_menu_guru(): void
+    {
+        $halaman = $this->actingAs($this->siswa)
+            ->get(route('student.dashboard'))
+            ->assertOk();
+
+        $labels = array_column($this->menuLinks($halaman->getContent()), 'label');
+
+        $this->assertNotContains('Kelola Ujian', $labels);
+        $this->assertNotContains('Bank Soal', $labels);
+        $this->assertNotContains('Rekap & Pelanggaran', $labels);
     }
 
     /* ---------------------------------------------------------------- */

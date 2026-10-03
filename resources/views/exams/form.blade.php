@@ -11,6 +11,10 @@
     $start = old('start_time', $editing && $exam->start_time ? $exam->start_time->format('Y-m-d\TH:i') : '');
     $end = old('end_time', $editing && $exam->end_time ? $exam->end_time->format('Y-m-d\TH:i') : '');
     $maxViolations = old('max_violations', $editing ? $exam->max_violations : 3);
+    // KKM boleh kosong: null berarti "belum ditetapkan", bukan 0 (lihat
+    // ResultStatus::NoKkm). Karena itu string kosong dipertahankan utuh,
+    // bukan diubah jadi 0 lewat (int).
+    $passingScore = old('passing_score', $editing ? $exam->passing_score : '');
     $randomQuestions = (bool) old('random_questions', $editing ? $exam->random_questions : false);
     $randomOptions = (bool) old('random_options', $editing ? $exam->random_options : false);
     $showScore = (bool) old('show_score', $editing ? $exam->show_score : true);
@@ -18,6 +22,22 @@
     // Paket soal: pilihan lama (validasi gagal) > paket tersimpan > kosong.
     $selectedIds = array_map('intval', (array) old('question_ids', $editing ? $exam->questions->pluck('id')->all() : []));
     $pointsOld = old('points', []);
+
+    /*
+     * Label zona waktu untuk jadwal. DITURUNKAN dari config, bukan ditulis
+     * statis, supaya tidak bisa melenceng dari `.env`.
+     *
+     * Penting: `<input type="datetime-local">` mengirim string jam dinding
+     * TANPA zona (`2026-10-02T17:00`), lalu `Carbon::parse()` membacanya
+     * sebagai `config('app.timezone')`. Karena itu jam yang diketik guru
+     * bisa dibandingkan dengan `now()` dalam zona yang berbeda beberapa
+     * jam -- tampilan terlihat benar (input = output) tapi status ujian
+     * salah. Karena itu zona yang dipakai ditulis terbuka di sini.
+     */
+    $zoneName = (string) config('app.timezone');
+    $zoneAbbr = now()->format('T');
+    $zoneOffset = ((int) now()->offsetHours >= 0 ? '+' : '-').abs((int) now()->offsetHours);
+    $zoneHint = sprintf('Semua waktu memakai zona %s (%s, UTC%s).', $zoneName, $zoneAbbr, $zoneOffset);
 @endphp
 
 <x-layouts.app :title="$editing ? 'Ubah Ujian' : 'Buat Ujian'"
@@ -100,6 +120,7 @@
                                 <p class="mt-1 font-medium">{{ $exam->duration_minutes }} menit</p>
                             </div>
                         </div>
+                        <p class="mt-2 text-caption text-secondary">{{ $zoneHint }}</p>
                         <p class="mt-4 rounded-md bg-warning/10 px-3 py-2 text-caption text-warning">
                             Jadwal dan durasi hanya bisa diubah sebelum ujian mulai.
                         </p>
@@ -124,6 +145,11 @@
                                 @enderror
                             </div>
                         </div>
+                        <p class="mt-2 text-caption text-secondary">
+                            {{ $zoneHint }}
+                            Waktu yang diketik guru dibandingkan langsung dengan jam
+                            server pada zona ini.
+                        </p>
                         <div class="mt-4 max-w-xs">
                             <x-label name="duration_minutes" required>Durasi (Menit)</x-label>
                             <input type="number" name="duration_minutes" id="duration_minutes"
@@ -288,6 +314,42 @@
                         <p class="mt-1.5 text-caption text-secondary">
                             Dipakai sebagai ambang tandai di laporan pengawas — tidak pernah ditampilkan ke siswa.
                         </p>
+                    </div>
+
+                    {{--
+                      KKM (Kriteria Ketercapaian Minimum) — dipakai rekap nilai
+                      untuk memberi status Lulus / Remidial (DESIGN_SYSTEM.md § 13).
+
+                      TERKUNCI begitu ujian punya sesi siswa, sama seperti
+                      jadwal & paket soal: menaikkan KKM setelah ujian selesai
+                      akan mengubah status Lulus menjadi Remidial untuk siswa
+                      yang sudah mengikuti ujian — penilaian retroactive tidak
+                      boleh mungkin terjadi.
+                    --}}
+                    <div class="mt-5">
+                        <x-label name="passing_score">KKM (Persen)</x-label>
+                        @if ($locked)
+                            <p class="flex h-11 items-center rounded-md border border-line bg-muted/40 px-3 text-sm">
+                                {{ $passingScore === null || $passingScore === '' ? 'Belum ditetapkan' : $passingScore.'%' }}
+                            </p>
+                            <p class="mt-1.5 text-caption text-secondary">
+                                KKM terkunci karena ujian sudah punya sesi siswa.
+                            </p>
+                        @else
+                            <input type="number" name="passing_score" id="passing_score"
+                                   min="0" max="100" step="0.5"
+                                   placeholder="mis. 75"
+                                   value="{{ $passingScore }}"
+                                   class="h-11 w-full rounded-md border bg-neutral px-3 text-sm transition-colors focus:border-brand @error('passing_score') border-danger @else border-line @enderror">
+                            @error('passing_score')
+                                <p class="mt-1.5 text-caption text-danger">{{ $message }}</p>
+                            @enderror
+                            <p class="mt-1.5 text-caption text-secondary">
+                                Batas nilai untuk berstatus Lulus di rekap nilai. Kosongkan
+                                bila belum ditetapkan — kolom Status akan menampilkan
+                                <em>Tanpa KKM</em>, bukan menganggap siswa tidak lulus.
+                            </p>
+                        @endif
                     </div>
 
                     <div class="mt-5">

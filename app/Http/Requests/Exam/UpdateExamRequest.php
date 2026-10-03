@@ -41,6 +41,8 @@ class UpdateExamRequest extends FormRequest
             'random_questions' => ['nullable', 'boolean'],
             'random_options' => ['nullable', 'boolean'],
             'show_score' => ['nullable', 'boolean'],
+            // KKM terkunci begitu ujian punya sesi (lihat `after()` di bawah).
+            'passing_score' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'question_ids' => ['sometimes', 'array', 'min:1'],
             'question_ids.*' => ['integer', Rule::exists('questions', 'id')->whereNull('deleted_at')],
             'points' => ['array'],
@@ -62,6 +64,11 @@ class UpdateExamRequest extends FormRequest
                     // Ujian sudah berjalan: hanya judul/deskripsi/konfigurasi
                     // yang boleh berubah. Field terkunci yang ikut terkirim
                     // ditolak dengan pesan jelas, bukan diam-diam diabaikan.
+                    //
+                    // `passing_score` ikut terkunci dengan alasan yang sama
+                    // seperti jadwal: menaikkan KKM setelah ujian selesai akan
+                    // mengubah Lulus menjadi Remidial untuk siswa yang sudah
+                    // mengikuti ujian.
                     foreach (['subject_id', 'duration_minutes', 'start_time', 'end_time', 'question_ids'] as $field) {
                         if ($this->filled($field)) {
                             $validator->errors()->add(
@@ -69,6 +76,13 @@ class UpdateExamRequest extends FormRequest
                                 'Soal, jadwal, dan mata pelajaran terkunci karena ujian sudah berjalan.',
                             );
                         }
+                    }
+
+                    if ($this->filled('passing_score')) {
+                        $validator->errors()->add(
+                            'passing_score',
+                            'KKM terkunci karena ujian sudah berjalan.',
+                        );
                     }
 
                     return;
@@ -101,6 +115,9 @@ class UpdateExamRequest extends FormRequest
             'random_questions.boolean' => 'Nilai acak urutan soal tidak sah.',
             'random_options.boolean' => 'Nilai acak opsi jawaban tidak sah.',
             'show_score.boolean' => 'Nilai visibilitas skor tidak sah.',
+            'passing_score.numeric' => 'KKM harus berupa angka.',
+            'passing_score.min' => 'KKM minimal 0.',
+            'passing_score.max' => 'KKM maksimal 100.',
             'question_ids.array' => 'Daftar soal tidak sah.',
             'question_ids.min' => 'Pilih minimal satu soal untuk ujian ini.',
             'question_ids.*.integer' => 'Daftar soal berisi nilai tidak sah.',
