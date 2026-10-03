@@ -220,6 +220,21 @@ final class WordQuestionParser
     private function loadDocument(string $docxPath): PhpWord
     {
         /*
+         * Guard prasyarat platform: .docx itu paket ZIP/OOXML. Tanpa ekstensi
+         * `ext-zip` (class ZipArchive) PhpWord tidak dapat membuka paketnya
+         * sama sekali — termasuk jalur perbaikan dokumen rusak di bawah.
+         * Pesannya dibuat eksplisit supaya kegagalan setup (composer install /
+         * php.ini) tidak tersamar sebagai "dokumen rusak". Lihat README.
+         */
+        if (! class_exists(ZipArchive::class)) {
+            throw new RuntimeException(
+                'Server tidak mengaktifkan ekstensi PHP "zip" (ZipArchive) yang '
+                .'dibutuhkan untuk membaca berkas .docx. Aktifkan extension=zip '
+                .'pada php.ini (jalankan `php -m` untuk memeriksa), lalu coba lagi.',
+            );
+        }
+
+        /*
          * Guard lebih dulu: .docx itu paket OOXML, yaitu ZIP yang diawali
          * signature "PK". Kalau bukan, perbaikan XML tidak akan menolong dan
          * pesan "XML rusak" justru menyesatkan — dokumen .doc lama, RTF, atau
