@@ -35,12 +35,18 @@
     $classes .= ' '.($variants[$variant] ?? $variants['primary']);
 @endphp
 
+{{--
+  PENTING: class digabung lewat `$attributes->class(...)` — bukan `@class()`
+  ditambah `{{ $attributes }}` terpisah. Dua cara itu menghasilkan DUA atribut
+  `class` pada elemen, dan peramban hanya membaca yang pertama, jadi `class`
+  milik pemakai (mis. `w-full` di halaman login) diam-diam hilang.
+--}}
 @if ($href)
-    <a href="{{ $href }}" @class([$classes, 'cursor-pointer']) {{ $attributes->merge(['class' => '']) }}>
+    <a href="{{ $href }}" {{ $attributes->class([$classes, 'cursor-pointer']) }}>
         {{ $slot }}
     </a>
 @else
-    <button type="{{ $type }}" @class([$classes, 'cursor-pointer']) @disabled($disabled) {{ $attributes }}>
+    <button type="{{ $type }}" @disabled($disabled) {{ $attributes->class([$classes, 'cursor-pointer']) }}>
         {{ $slot }}
     </button>
 @endif

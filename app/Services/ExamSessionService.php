@@ -199,12 +199,27 @@ final class ExamSessionService
      *    sehingga pengacakan opsi per siswa tidak merusak kunci. Soal
      *    terjawab benar diberi poin pivot `exam_questions.points` (fallback
      *    `questions.default_points`); salah/kosong = 0.
-     *  - Uraian: tidak bisa dinilai otomatis, jadi `is_correct`/`score`
-     *    sengaja dibiarkan null sampai guru menilai manual (dijanjikan di
-     *    sub-tahap hasil/rekap lanjutan). Poinnya tetap masuk `max_score`.
+     *  - Uraian: tidak bisa dinilai otomatis. Yang DIJAWAB dibiarkan null
+     *    sampai guru menilai manual (sub-tahap 3C); yang TIDAK dijawab langsung
+     *    diisi `is_correct = false, score = 0` di sini — persis seperti
+     *    jawaban kosong pada pilihan ganda. Poinnya tetap masuk `max_score`
+     *    di kedua kasus.
      *  - Ambang sesi: `score` = jumlah poin seluruh jawaban yang SUDAH
-     *    dinilai (otomatis + nanti manual), `max_score` = jumlah poin
-     *    seluruh soal dalam paket.
+     *    dinilai (otomatis + manual), `max_score` = jumlah poin seluruh soal
+     *    dalam paket.
+     *
+     * KENAPA uraian kosong diotomatiskan (sub-tahap 3C):
+     *
+     * Uraian yang tidak dijawab siswa tidak ada yang perlu dibaca guru, dan
+     * membiarkan ia null berarti satu siswa yang leave 2 dari 3 uraian
+     * kosong akan mengunci SELURUH rekap kelas pada `AwaitingManual` — guru
+     * harus membuka tiap drilldown untuk mengetik "0" di soal yang jelas
+     * kosong. Hambatan itu tidak sebanding dengan hasilnya.
+     *
+     * Konsekuensinya harus diingat: `answers_ungraded` (dan dengan itu
+     * `ResultStatus::AwaitingManual`) hanya menghitung uraian yang BENAR-BENAR
+     * menunggu penilaian. Meaning of "perlu dinilai manual" dipersempit, bukan
+     * diperlebar.
      *
      * IDEMPOTEN: `is_correct`/`score` per jawaban hanya ditulis kalau masih
      * null, dan total sesi dihitung ulang dari nilai yang tersimpan. Jadi
@@ -243,9 +258,29 @@ final class ExamSessionService
         foreach ($session->answers()->with('question')->get() as $answer) {
             $question = $answer->question;
 
-            // Uraian dilewati (menunggu penilaian manual); PG yang sudah
-            // dinilai dilewati supaya idempoten.
-            if ($question === null || ! $question->isMultipleChoice() || $answer->is_correct !== null) {
+            if ($question === null) {
+                continue;
+            }
+
+            /*
+             * Sudah dinilai (otomatis atau manual) -> dilewati, supaya
+             * idempoten. `isGraded()` membaca atribut mentah, bukan hasil
+             * cast `boolean` yang mengubah NULL menjadi `false` (lihat
+             * docblock method itu) — tanpa ini, uraian yang sudah dinilai
+             * guru akan terbaca belum dinilai dan ditimpa 0 setiap kali
+             * `grade()` dijalankan ulang.
+             */
+            if ($answer->isGraded()) {
+                continue;
+            }
+
+            // Uraian: menunggu penilaian manual, KECUALI yang kosong (lihat
+            // docblock method ini soal alasannya).
+            if (! $question->isMultipleChoice()) {
+                if (blank($answer->answer)) {
+                    $answer->forceFill(['is_correct' => false, 'score' => 0])->save();
+                }
+
                 continue;
             }
 

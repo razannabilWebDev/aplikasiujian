@@ -42,6 +42,7 @@ final class ExamManagementService
             'random_questions' => $this->checkbox($validated['random_questions'] ?? false),
             'random_options' => $this->checkbox($validated['random_options'] ?? false),
             'show_score' => $this->checkbox($validated['show_score'] ?? true),
+            'passing_score' => $this->optionalNumber($validated['passing_score'] ?? null),
             // Status diturunkan dari jadwal agar `scopeVisible`, filter daftar,
             // dan ekspektasi siswa selalu satu suara (PRD § 2E).
             'status' => ExamStatus::fromSchedule($start, $end),
@@ -85,6 +86,16 @@ final class ExamManagementService
             $attributes['start_time'] = $start;
             $attributes['end_time'] = $end;
             $attributes['status'] = ExamStatus::fromSchedule($start, $end);
+            /*
+             * KKM hanya boleh diatur SEBELUM ada sesi siswa. Menariknya
+             * setelah ujian selesai berarti menaikkan ambang batas atas
+             * nilai yang sudah keluar — siswa yang tadinya Lulus menjadi
+             * Remidial tanpa mengulang ujian. Formulir menyembunyikan
+             * inputnya di mode terkunci dan `UpdateExamRequest::after()`
+             * menolak field yang dikirim diam-diam; baris di sini
+             * penjaga terakhirnya.
+             */
+            $attributes['passing_score'] = $this->optionalNumber($validated['passing_score'] ?? null);
         }
 
         $exam->update($attributes);
@@ -146,5 +157,21 @@ final class ExamManagementService
     private function checkbox(mixed $value): bool
     {
         return filter_var($value, FILTER_VALIDATE_BOOL);
+    }
+
+    /**
+     * Angka opsional (KKM). String kosong dari `<input type="number">` yang
+     * tidak diisi berarti "tanpa KKM", jadi harus jadi `null` — kalau
+     * di-cast ke float ia akan menjadi 0.00, dan 0% membuat setiap nilai
+     * berarti "lulus", bukan "belum ada ambang". Angka 0 yang benar
+     * (KKM 0%) tetap dihormati karena sudah lewat validasi `numeric`.
+     */
+    private function optionalNumber(mixed $value): ?float
+    {
+        if ($value === null || $value === '' || ! is_numeric($value)) {
+            return null;
+        }
+
+        return (float) $value;
     }
 }

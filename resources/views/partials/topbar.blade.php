@@ -2,7 +2,9 @@
     $user = auth()->user();
 @endphp
 
-<header class="flex h-16 items-center justify-between gap-4 border-b border-line bg-neutral px-4 lg:px-10">
+{{-- `id` untuk hook `@media print` (lihat blok print di resources/css/app.css):
+     topbar adalah chrome navigasi dan tidak boleh ikut tercetak. --}}
+<header id="app-topbar" class="flex h-16 items-center justify-between gap-4 border-b border-line bg-neutral px-4 lg:px-10">
     {{-- Breadcrumb + identitas pengguna --}}
     <div class="flex min-w-0 items-center gap-3">
         {{-- Tombol hamburger: hanya muncul di bawah `lg`, membuka drawer

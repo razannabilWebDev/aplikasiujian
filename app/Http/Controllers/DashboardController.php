@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Enums\ResultStatus;
 use App\Enums\SessionStatus;
 use App\Enums\UserRole;
 use App\Models\Exam;
@@ -33,14 +34,22 @@ class DashboardController extends Controller
     /**
      * Dasbor Siswa.
      *
-     * Angka di sini dihitung dari database, bukan placeholder. Rata-rata
-     * nilai sengaja bernilai null -- bukan 0 -- selama auto-grading belum
-     * ada (Fase 3), supaya "belum dinilai" tidak terbaca sebagai "nilai 0".
+     * Rata-rata nilai di sini mengikuti `exams.show_score` (PRD § 2F,
+     * "Visibilitas Nilai") dengan aturan SEMUA-ATAU-TIDAK-SATU: kalau satu
+     * saja sesi yang sudah selesai disembunyikan angkanya, rata-rata ikut
+     * disembunyikan. Alasannya, rata-rata dengan basis parsial ("dari 2 dari 3
+     * ujian") tetap membingungkan dan bisa dipakai menebak angka yang
+     * sengaja ditahan.
      *
-     * PENTING: `violation_count` SENGAJA tidak diambil di query ini.
-     * Keputusan "siswa tidak diberi tahu tentang pelanggaran" tidak hanya
-     * berlaku di ruang ujian, tapi di seluruh halaman siswa -- termasuk
-     * dasbor ini. Kalau kolomnya masih di-select, hanya perlu satu
+     * Rata-rata dihitung dari PERSENTASE, bukan `score` mentah: ujian punya
+     * `max_score` berbeda-beda, jadi `40/90` dan `8/10` dirata-rata mentah
+     * menghasilkan "24" yang tidak merepresentasikan apa pun. Rekap guru
+     * sudah memakai persentase, jadi dasbor memakai metrik yang sama.
+     *
+     * `violation_count` SENGAJA tidak diambil di query ini. Keputusan "siswa
+     * tidak diberi tahu tentang pelanggaran" tidak hanya berlaku di ruang
+     * ujian, tapi di seluruh halaman siswa -- termasuk dasbor ini. Kalau
+     * kolomnya masih di-select, hanya perlu satu
      * `$sessions->sum('violation_count')` lagi untuk membocorkannya ke
      * layar. Angkanya tetap ada di tabel `violations` dan hanya dibaca
      * laporan pengawas di Fase 3.
@@ -53,23 +62,54 @@ class DashboardController extends Controller
             ->openForStudent()
             ->count();
 
+        /*
+         * Select list ini SENGAJA dibatasi -- `violation_count` tidak boleh ikut
+         * terbawa (lihat catatan Method di atas) -- tapi karena itu `id` dan
+         * `exam_id` WAJIB ada di dalamnya.
+         *
+         * `exam_id` adalah kunci asing yang dipakai Laravel untuk mencocokkan
+         * relasi `belongsTo` saat eager loading. Kalau kolom ini tidak di-select,
+         * `with('exam:...')` tetap "berhasil" -- `relationLoaded()`
+         * bernilai true -- tapi relasinya berisi null, karena tidak ada yang
+         * bisa dicocokkan. Akibatnya `show_score` selalu terbaca null dan
+         * `scoreVisibleToStudent()` selalu false: kartu rata-rata menampilkan
+         * "Nilai belum dipublikasikan guru" untuk SETIAP siswa, tanpa error
+         * dan tanpa jejak apa pun. Gejalanya terlihat seperti fitur yang
+         * bekerja, bukan seperti bug.
+         *
+         * `max_score` dipakai `ResultStatus::percentage()`, dan `show_score`
+         * pada relasi `exam` dipakai `ExamSession::scoreVisibleToStudent()`.
+         */
         $sessions = ExamSession::query()
+            ->with('exam:id,show_score')
             ->where('user_id', $student->id)
-            ->get(['status', 'score']);
+            ->get(['id', 'exam_id', 'status', 'score', 'max_score']);
 
         $finished = $sessions
             ->filter(fn (ExamSession $session) => $session->status->isFinished());
 
-        /*
-         * `score` masih null semua karena auto-grading ditahan di Fase 3.
-         * Jadi rata-rata dihitung hanya dari sesi yang benar-benar sudah
-         * dinilai, dan hasilnya null (bukan 0) kalau belum ada satu pun.
-         */
-        $scored = $finished->filter(fn (ExamSession $session) => $session->score !== null);
+        $scored = $finished->filter(fn (ExamSession $session) => $session->isGraded());
 
-        $average = $scored->isEmpty()
+        /*
+         * Dua kondisi yang sengaja dibedakan agar view bisa memberi penjelasan
+         * yang tepat, bukan dua kali "—" tanpa konteks:
+         *   - `$averageHidden` = ada nilai yang EMASIH disembunyikan guru
+         *   - `$averageScore === null` tanpa itu = memang belum ada nilai
+         */
+        $averageHidden = $scored->contains(
+            fn (ExamSession $session) => ! $session->scoreVisibleToStudent(),
+        );
+
+        $visible = $scored->filter(fn (ExamSession $session) => $session->scoreVisibleToStudent());
+
+        $percentages = $visible
+            ->map(fn (ExamSession $session) => ResultStatus::percentage($session))
+            ->filter(fn (?float $persentase) => $persentase !== null)
+            ->values();
+
+        $average = $averageHidden || $percentages->isEmpty()
             ? null
-            : round($scored->avg(fn (ExamSession $session) => (float) $session->score), 1);
+            : round($percentages->avg(), 1);
 
         $ongoing = $sessions->filter(
             fn (ExamSession $session) => $session->status === SessionStatus::Ongoing,
@@ -80,6 +120,7 @@ class DashboardController extends Controller
             'ongoingCount' => $ongoing,
             'finishedCount' => $finished->count(),
             'averageScore' => $average,
+            'averageHidden' => $averageHidden,
         ]);
     }
 }

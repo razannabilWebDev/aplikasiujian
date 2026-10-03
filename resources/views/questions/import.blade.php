@@ -46,25 +46,46 @@
             </p>
         </x-card>
 
-        {{-- Step 2 — unggah berkas .docx. --}}
+        {{-- Step 2 — unggah berkas .docx.
+             `@error('file')` → zona unggah diberi outline merah + penanda
+             ikon/label supaya bagian yang bermasalah langsung terlihat,
+             bukan cuma pesan teks di bawahnya. --}}
         <x-card title="2 · Unggah File Word (.docx)">
             <label data-import-drop
                    for="file"
-                   class="group flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-line bg-neutral px-6 py-12 text-center transition-colors hover:border-brand hover:bg-muted/60 data-[dragover=true]:border-brand data-[dragover=true]:bg-brand/5">
-                <x-icon name="file-word" class="h-10 w-10 text-secondary transition-colors group-hover:text-brand" />
+                   @if ($errors->has('file')) aria-invalid="true" aria-describedby="import-file-error" @endif
+                   @class([
+                       'group flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed px-6 py-12 text-center transition-colors',
+                       // Error: border merah solid (bukan dashed) + outline
+                       // supaya area yang ditolak guru langsung menonjol.
+                       'border-danger bg-danger/5 outline-2 outline-danger/40 outline-offset-2'
+                           => $errors->has('file'),
+                       'border-line bg-neutral hover:border-brand hover:bg-muted/60 data-[dragover=true]:border-brand data-[dragover=true]:bg-brand/5'
+                           => ! $errors->has('file'),
+                   ])>
+                <x-icon name="file-word"
+                        @class([
+                            'h-10 w-10 transition-colors',
+                            'text-danger' => $errors->has('file'),
+                            'text-secondary group-hover:text-brand' => ! $errors->has('file'),
+                        ]) />
                 <span class="font-medium" data-import-label>
-                    Seret berkas ke sini, atau <span class="text-brand">pilih berkas</span>
+                    Seret berkas ke sini, atau <span class="{{ $errors->has('file') ? 'text-danger' : 'text-brand' }}">pilih berkas</span>
                 </span>
                 <span class="text-caption text-secondary">
                     Format .docx · maksimal 5 MB · mengikuti template baku
                 </span>
+                {{-- Input aslinya disembunyikan; penandaan error ada pada
+                     label/drop-zone di atas, bukan pada input ini. --}}
                 <input type="file" name="file" id="file" accept=".docx"
                        data-import-file
-                       class="hidden">
+                       class="hidden" @if ($errors->has('file')) aria-invalid="true" @endif>
             </label>
 
             @error('file')
-                <div class="mt-3 flex items-start gap-2 rounded-md bg-danger/10 px-3 py-2.5 text-caption text-danger">
+                <div id="import-file-error"
+                     role="alert"
+                     class="mt-3 flex items-start gap-2 rounded-md border border-danger/40 bg-danger/10 px-3 py-2.5 text-caption text-danger">
                     <x-icon name="warning" class="mt-0.5 h-4 w-4 shrink-0" />
                     {{ $message }}
                 </div>

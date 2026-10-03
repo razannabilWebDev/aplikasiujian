@@ -154,6 +154,24 @@ class QuestionImportController extends Controller
         $created = 0;
         $skippedImages = [];
 
+        /*
+         * PHP memotong `$_POST` secara diam-diam begitu melewati
+         * `max_input_vars` (default 1000). Tiap butir memakai ±9-10 field,
+         * jadi dokumen 100 soal bisa menyentuh batas itu — dan tanpa guard di
+         * sini, separuh soal akan tersimpan begitu saja. Tolak dan suruh
+         * memecah dokumen; jangan pernah simpan sebagian tanpa jejak.
+         */
+        $submitted = $request->input('questions');
+        if (! is_array($submitted) || count($submitted) < count($data['questions'])) {
+            return back()
+                ->withInput()
+                ->withErrors([
+                    'questions' => 'Sebagian isian formulir tidak terkirim karena batas '
+                        .'max_input_vars PHP terlampaui. Simpan dalam beberapa kali impor '
+                        .'yang lebih kecil.',
+                ]);
+        }
+
         foreach ($data['questions'] as $index => $parsed) {
             $payload = $request->payloadFor($index);
 
@@ -207,10 +225,20 @@ class QuestionImportController extends Controller
 
     /**
      * Sesi pratinjau milik pengguna yang masih login & belum kedaluwarsa.
+     *
+     * `questions` wajib array DAN tidak kosong. Sebelumnya hanya Dicek
+     * `=== null`, sehingga array kosong lolos dan pratinjau dirender tanpa
+     * satu pun input `questions[...]` — persis gejala "The questions field is
+     * required." saat guru menekan tombol simpan.
      */
     private function validSession(mixed $data, Request $request): bool
     {
-        if (! is_array($data) || ($data['questions'] ?? null) === null) {
+        if (! is_array($data)) {
+            return false;
+        }
+
+        $questions = $data['questions'] ?? null;
+        if (! is_array($questions) || $questions === []) {
             return false;
         }
 

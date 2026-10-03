@@ -41,8 +41,32 @@
         @role('siswa')
             <p class="mb-2 px-3 text-caption font-semibold uppercase tracking-wider text-white/40">Utama</p>
 
-            <x-menu-link :href="route('student.dashboard')" :active="request()->routeIs('student.*')">
+            {{--
+              Pola active state harus PAS per entri, bukan wildcard luas.
+              `student.*` match ke semua route berawalan `student.` -- termasuk
+              `student.exams` -- sehingga Dasbor menyala permanen di SETIAP
+              halaman siswa.
+
+              Entri Ujian memakai `student.exams*` (wildcard `Str::is`) supaya
+              route turunannya ikut tertanding bila kelak ada halaman baru di
+              bawahnya. Yang diuji baru `student.exams`; POST
+              `student.exams.start` selalu me-redirect, jadi tidak pernah
+              merender sidebar.
+
+              Daftar menu siswa sengaja hanya 2 item: halaman siswa yang
+              benar-benar ada baru `student.dashboard` dan `student.exams`.
+              Item Nilai untuk siswa tidak dibuat sebagai halaman terpisah:
+              nilai (dan status Lulus/Remidial) muncul di baris "Riwayat
+              Ujian Saya" sesuai `exams.show_score` (sub-tahap 3E), jadi
+              halaman nilai sendiri akan mengulang isi yang sama. Item
+              Laporan Pelanggaran untuk pengawas masih `coming-soon` (3C).
+            --}}
+            <x-menu-link :href="route('student.dashboard')" :active="request()->routeIs('student.dashboard')">
                 <x-icon name="dashboard" /> Dasbor
+            </x-menu-link>
+
+            <x-menu-link :href="route('student.exams')" :active="request()->routeIs('student.exams*')">
+                <x-icon name="exam" /> Ujian
             </x-menu-link>
         @endrole
 

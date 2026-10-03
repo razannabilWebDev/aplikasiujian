@@ -86,6 +86,29 @@ class ExamSession extends Model
         return $this->score !== null;
     }
 
+    /**
+     * Apakah angka nilai sesi ini boleh dirender ke pemiliknya (PRD § 2F,
+     * "Visibilitas Nilai").
+     *
+     * Guru punya saklar per ujian lewat kolom `exams.show_score`. Saat
+     * dimatikan, angka nilai disembunyikan tapi STATUS hasil tetap tampil --
+     * siswa berhak tahu dia lulus atau perlu remedial, guru yang menahan
+     * angka kasarnya saja.
+     *
+     * Sengaja dibaca di model dan bukan di Blade supaya aturannya punya satu
+     * tempat yang bisa diuji tanpa HTTP, dan supaya halaman siswa yang
+     * berbeda tidak bisa diam-diam memakai versi berbeda dari aturan ini.
+     *
+     * Catatan eager loading: method ini menyentuh relasi `exam`, jadi setiap
+     * query yang memanggilnya WAJIB sudah `with('exam:...')` menyertakan
+     * `show_score`. Tanpa itu nilai relasinya `null` dan hasil method ini
+     * selalu `false` — gejalanya "nilai tidak pernah muncul", bukan error.
+     */
+    public function scoreVisibleToStudent(): bool
+    {
+        return (bool) $this->exam?->show_score;
+    }
+
     public function exam(): BelongsTo
     {
         return $this->belongsTo(Exam::class);

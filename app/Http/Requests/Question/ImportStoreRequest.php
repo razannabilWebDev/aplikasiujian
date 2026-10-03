@@ -35,7 +35,16 @@ class ImportStoreRequest extends FormRequest
             'questions.*.text' => ['required', 'string', 'max:5000'],
             'questions.*.points' => ['required', 'integer', 'min:1', 'max:100'],
             'questions.*.options' => ['nullable', 'array', 'max:5'],
-            'questions.*.options.*' => ['string', 'max:500'],
+            /*
+             * `nullable`, bukan `string` polos: pratinjau merender lima slot
+             * opsi (A–E) dan hanya mengisinya yang berisi, jadi slot kosong
+             * ikut terkirim sebagai `""` — yang oleh middleware
+             * ConvertEmptyStringsToNull menjadi `null`. Tanpa `nullable`
+             * setiap soal pilihan ganda dengan kurang dari 5 opsi gagal
+             * dengan pesan teknis "must be a string". Slot kosong disaring
+             * lagi di `filledOptions()`.
+             */
+            'questions.*.options.*' => ['nullable', 'string', 'max:500'],
             'questions.*.correct_answer' => ['nullable', 'string'],
         ];
     }
@@ -128,20 +137,36 @@ class ImportStoreRequest extends FormRequest
      * Baris soal yang dipertahankan guru (`keep` tercentang), dengan bentuk
      * data yang sudah dibersihkan. Index = posisi butir di dokumen asli.
      *
+     * Membaca INPUT MENTAH, bukan `validated()`: `validated()` melempar
+     * ValidationException begitu ada satu saja rule dasar yang gagal — di
+     * dalam `after()` itu berarti seluruh pesan kustom di bawah ini tidak
+     * pernah sempat ditambahkan.
+     *
      * @return array<int, array<string, mixed>>
      */
     public function keptQuestions(): array
     {
-        $rows = (array) $this->validated()['questions'];
-
         $kept = [];
-        foreach ($rows as $index => $row) {
-            if ($this->isKept($row)) {
+
+        foreach ($this->rawQuestions() as $index => $row) {
+            if (is_array($row) && $this->isKept($row)) {
                 $kept[$index] = $row;
             }
         }
 
         return $kept;
+    }
+
+    /**
+     * Baris `questions` dari input mentah; selalu array, tidak pernah melempar.
+     *
+     * @return array<array-key, mixed>
+     */
+    private function rawQuestions(): array
+    {
+        $rows = $this->validationData()['questions'] ?? null;
+
+        return is_array($rows) ? $rows : [];
     }
 
     /**

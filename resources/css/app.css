@@ -46,26 +46,38 @@
     --cbt-line: #e5e7eb; /* border kartu/tabel/input        */
 }
 
-.dark {
-    /*
-    | Dark mode = inversi lightness pada sumbu permukaan & teks.
-    |
-    | `brand` SENGAJA tidak di-inverse. Navy adalah permukaan solid yang
-    | harus tetap terbaca sebagai "panel brand" di kedua mode; yang
-    | di-inverse hanya warna TEKS-nya (`brand-ink`). Alasannya kontras:
-    | navy #203F8F di atas latar #0F172A hanya ~2.9:1 dan gagal WCAG AA,
-    | sedangkan versi terang #93A7F0 di atas latar yang sama ~7:1.
-    */
-    --cbt-brand: #203f8f;
-    --cbt-brand-dark: #2f52b8;
-    --cbt-brand-ink: #93a7f0;
+/*
+| Dark mode sengaja dibungkus `@media screen`.
+|
+| Mode gelap adalah affordance LAYAR. Kalau blok token ini ikut berlaku
+| saat dicetak, halaman rekap nilai keluar dari printer dengan teks putih
+| di atas latar gelap — sama sekali tidak terbaca. Membungkus bloknya
+| (bukan menyalin nilainya ke blok `@media print`) membuat token cetak
+| selalu identik dengan token terang, jadi tidak ada dua daftar warna
+| yang bisa berbeda versi tanpa disadari.
+*/
+@media screen {
+    .dark {
+        /*
+        | Dark mode = inversi lightness pada sumbu permukaan & teks.
+        |
+        | `brand` SENGAJA tidak di-inverse. Navy adalah permukaan solid yang
+        | harus tetap terbaca sebagai "panel brand" di kedua mode; yang
+        | di-inverse hanya warna TEKS-nya (`brand-ink`). Alasannya kontras:
+        | navy #203F8F di atas latar #0F172A hanya ~2.9:1 dan gagal WCAG AA,
+        | sedangkan versi terang #93A7F0 di atas latar yang sama ~7:1.
+        */
+        --cbt-brand: #203f8f;
+        --cbt-brand-dark: #2f52b8;
+        --cbt-brand-ink: #93a7f0;
 
-    --cbt-page: #0f172a;
-    --cbt-neutral: #1e293b;
-    --cbt-muted: #334155;
-    --cbt-primary: #f8fafc;
-    --cbt-secondary: #94a3b8;
-    --cbt-line: #334155;
+        --cbt-page: #0f172a;
+        --cbt-neutral: #1e293b;
+        --cbt-muted: #334155;
+        --cbt-primary: #f8fafc;
+        --cbt-secondary: #94a3b8;
+        --cbt-line: #334155;
+    }
 }
 
 @theme inline {
@@ -199,5 +211,53 @@
     .exam-guard [contenteditable='true'] {
         user-select: text;
         -webkit-user-select: text;
+    }
+}
+
+/*
+| Cetak rekap nilai (Fase 3B) — tombol "Cetak" di halaman Rekapitulasi
+| Nilai Ujian memanggil `window.print()`.
+|
+| `window.print()` bukan "ekspor PDF" sungguhan: berkas PDF-nya tetap
+| dibuat dialog cetak peramban. Itu keputusan sadar supaya tidak ada
+| library pembuat PDF baru di proyek ini (lihat `composer.json`), dan
+| hasilnya tetap PDF yang bisa dikirim ke sekolah.
+|
+| Yang disembunyikan hanya chrome navigasi (sidebar, topbar) dan kontrol
+| yang tidak berguna di kertas (filter, tombol aksi). TABEL DAN KARTU
+| STATISTIK TIDAK pernah disembunyikan — angka itu justru isi dokumen ini.
+|
+| Badge status memakai latar transparan (`bg-success/10`), jadi tanpa
+| `print-color-adjust: exact` peramban akan membuang warnanya dan kolom
+| Status keluar sebagai teks polos: Lulus dan Remidial jadi tidak bisa
+| dibedakan (§ 24 melarang makna hanya lewat warna).
+*/
+@media print {
+    #app-sidebar,
+    #app-topbar,
+    [data-print='hide'] {
+        display: none !important;
+    }
+
+    [data-print='keep'] {
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+    }
+
+    body {
+        background: #fff;
+    }
+
+    main {
+        padding: 0;
+    }
+
+    /* Cegah tabel panjang membelah baris secara acak antar halaman. */
+    table {
+        break-inside: auto;
+    }
+
+    tr {
+        break-inside: avoid;
     }
 }

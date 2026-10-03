@@ -10,6 +10,7 @@ use App\Http\Controllers\Exam\SessionController as ExamSessionController;
 use App\Http\Controllers\ExamController;
 use App\Http\Controllers\QuestionController;
 use App\Http\Controllers\QuestionImportController;
+use App\Http\Controllers\ReportController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -197,9 +198,32 @@ Route::middleware('auth')->group(function (): void {
             Route::delete('{exam}', [ExamController::class, 'destroy'])->name('destroy');
         });
 
-        Route::view('reports', 'coming-soon', [
-            'title' => 'Rekap Nilai & Pelanggaran',
-            'phase' => 'Fase 3 (PRD) - Penilaian & Pelaporan',
-        ])->name('reports.index');
+        /*
+         * Rekap Nilai (PRD § 2F, Fase 3B) — menggantikan placeholder
+         * `Route::view('reports', 'coming-soon')`.
+         *
+         * `sessions/{session}` didaftarkan SEBELUM `{exam}`: pola `{exam}`
+         * dan literal `sessions` sama-sama cocok dengan URL
+         * `/reports/sessions/12`, dan tanpa urutan ini Laravel akan
+         * mencoba memetakannya ke `{exam}` dengan nilai "sessions" lalu
+         * gagal menemukan model — persis seperti yang terjadi pada
+         * `questions/import/template` di atas.
+         *
+         * Otorisasi kepemilikan ada di ExamPolicy dan dipanggil dari
+         * controller pada TIAP aksi, termasuk ekspor, drilldown, dan penilaian
+         * manual.
+         */
+        Route::get('reports', [ReportController::class, 'index'])->name('reports.index');
+        Route::get('reports/sessions/{session}', [ReportController::class, 'showSession'])
+            ->name('reports.session');
+        // Penilaian manual uraian (3C). `answers/{answer}` adalah dua segmen
+        // dan TIDAK akan tertangkap oleh pola di atas: `reports/sessions/{session}`
+        // hanya punya satu segmen setelah `sessions`.
+        Route::post('reports/sessions/{session}/answers/{answer}/grade', [ReportController::class, 'updateEssay'])
+            ->name('reports.answer.grade');
+        Route::get('reports/{exam}/export', [ReportController::class, 'export'])
+            ->name('reports.export');
+        Route::get('reports/{exam}', [ReportController::class, 'show'])
+            ->name('reports.show');
     });
 });

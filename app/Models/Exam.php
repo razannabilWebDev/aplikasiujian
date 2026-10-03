@@ -26,6 +26,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'random_questions',
     'random_options',
     'show_score',
+    'passing_score',
     'status',
 ])]
 class Exam extends Model
@@ -52,6 +53,8 @@ class Exam extends Model
             'random_questions' => 'boolean',
             'random_options' => 'boolean',
             'show_score' => 'boolean',
+            // KKM per ujian (Fase 3B). null = belum ditetapkan guru.
+            'passing_score' => 'decimal:2',
         ];
     }
 

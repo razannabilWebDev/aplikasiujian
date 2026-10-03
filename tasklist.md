@@ -3,7 +3,7 @@
 > Sumber kebenaran fitur: `prd.md` · Referensi UI/UX: `DESIGN_SYSTEM.md` · Aturan agent: `AGENTS.md`
 > (`design.md` lama diarsipkan sebagai `design.legacy.md` — lihat Catatan Teknis № 27)
 >
-> **Progress: 49 dari 55 item selesai (89%)** — Fase 0 tuntas, dan Fase 1 (PRD)
+> **Progress: 50 dari 55 item selesai (91%)** — Fase 0 tuntas, dan Fase 1 (PRD)
 > tuntas seluruhnya: backend 1A, masuk token + halaman ruang ujian (1B1),
 > auto-save + heartbeat + tombol Kumpulkan (1B2), sub-tahap 1B0 (migrasi UI ke
 > DESIGN_SYSTEM.md/EduLock Navy), anti-cheat client **1B3a (blokir ringan)** +
@@ -15,13 +15,18 @@
 > terpisah per mapel.
 > **2C Import Word (6.7 + 9.2) selesai** — unggah .docx → ekstraksi PG/uraian +
 > kunci → pratinjau/edit per butir → simpan ke Bank Soal, sanitasi menyeluruh
-> (9.2), template baku, dan pembersihan gambar butir yang dilewati.
-> Fase 2 tuntas. **Fase 3 berjalan: sub-tahap 3A Auto-grading (4.4) selesai** —
-> nilai dihitung otomatis SEKALI saat sesi menjadi final; tombol Kumpulkan,
-> waktu habis, dan client-diam sama-sama lewat satu titik (`submit()` →
-> `grade()`), bobot memakai pivot `exam_questions.points`, uraian menunggu
-> penilaian manual. Tinggal 3B (hasil/rekap + ekspor), 3C (laporan
-> pelanggaran), 3D (E2E), lalu Fase 4 (Ops).
+> (9.2), template baku, pembersihan gambar butir yang dilewati, dan **perbaikan
+> 2026-10-02**: dokumen .docx dengan `word/document.xml` rusak kini diselamatkan
+> (salvage) alih-alih 500, plus penandaan outline merah pada bagian yang
+> terdampak error (lihat sub-tahap 2C di bawah).
+> Fase 2 tuntas. **Fase 3 berjalan: 3A Auto-grading (4.4) dan 3B Rekap Nilai
+> + Ekspor (8.1) selesai** — nilai dihitung otomatis SEKALI saat sesi menjadi
+> final; tombol Kumpulkan, waktu habis, dan client-diam sama-sama lewat satu
+> titik (`submit()` → `grade()`), bobot memakai pivot `exam_questions.points`,
+> uraian menunggu penilaian manual. Rekap per ujian (rata-rata/tertinggi/
+> terendah/peserta, benar-salah-kosong, nilai, status KKM), ekspor CSV, dan
+> halaman detail jawaban per siswa sudah hidup di `/reports`. Tinggal 3C
+> (laporan pelanggaran), 3D (E2E), lalu Fase 4 (Ops).
 
 ## Dua Sumbu Penomoran (baca sebelum kerja)
 
@@ -37,9 +42,9 @@ Ada **dua penomoran berbeda** di proyek ini dan keduanya dipakai berdampingan. J
 | Label | Judul | Bundel PRD | Nomor item di tasklist ini | Status |
 |---|---|---|---|---|
 | **Fase 0** | Fondasi Teknis | — *(tidak ada di PRD)* | 1.1–1.5 · 2.1–2.8 · 3.1–3.4 · 4.5 · 5.1–5.3 · 6.1–6.6 · 7.1–7.3 · 9.3 · 10.1–10.5 | ✅ Selesai (36 item) |
-| **Fase 1** | Pelaksanaan & Pengawasan Ujian | § 2 **A** Ruang Ujian · **B** Anti-Cheat | 4.3 · 5.4–5.6 · 7.4–7.7 · 9.1 | 🟡 Sebagian (5 selesai · 1 sebagian · 3 terbuka) |
+| **Fase 1** | Pelaksanaan & Pengawasan Ujian | § 2 **A** Ruang Ujian · **B** Anti-Cheat | 4.3 · 5.4–5.6 · 7.4–7.7 · 9.1 | 🟢 Tuntas (5.6 = 1B3a + 1B3b selesai 2026-10-03) |
 | **Fase 2** | Manajemen Soal & Ujian | § 2 **C** Import Word · **D** Bank Soal · **E** Kelola Ujian | 4.1 · 4.2 · 6.7 · 9.2 | ✅ Selesai (4 item) |
-| **Fase 3** | Penilaian & Pelaporan | § 2 **F** Hasil & Rekap Nilai · **G** Laporan Pelanggaran | 4.4 · 8.1 · 8.2 · 10.6 | 🟡 Sebagian (1 selesai · 3 terbuka) |
+| **Fase 3** | Penilaian & Pelaporan | § 2 **F** Hasil & Rekap Nilai · **G** Laporan Pelanggaran | 4.4 · 8.1 · 8.2 · 10.6 | 🟡 Sebagian (3C penilaian manual uraian + 8.1 ekspor selesai — sisa 8.2 laporan pelanggaran, 10.6 E2E) |
 | **Fase 4** | Administrasi Sistem | § 2 **H** Akun & Hak Akses | 8.3 · 10.7 | ⬜ Belum (2 item) |
 
 > Item Fase 0 sengaja **tidak diberi tag satu per satu** — semuanya sudah `[x] ✅`.
@@ -67,7 +72,7 @@ Maka satu lapisan fondasi teknis harus dibangun lebih dulu. Diberi label **Fase 
 | **0** | Project Setup, Database, Models, Auth + RBAC, Layout, Test | ✅ Selesai |
 | **1 (PRD)** | Ruang Ujian Siswa & Anti-Cheat | 🟢 Fase 1 tuntas (1A · 1B1 · 1B2 · 1B3a · 1B3b · 1C) |
 | **2 (PRD)** | Bank Soal, Kelola Ujian, Import Word | ✅ Selesai (2A Bank Soal + 2B Kelola Ujian + 2C Import Word) |
-| **3 (PRD)** | Auto-Grading, Rekap Nilai, Laporan Pelanggaran | 🟡 3A auto-grading selesai — tinggal 3B rekap/ekspor, 3C pelanggaran, 3D E2E |
+| **3 (PRD)** | Auto-Grading, Rekap Nilai, Laporan Pelanggaran | 🟡 3A auto-grading + 3B rekap/ekspor + 3C penilaian manual uraian + 3E visibilitas nilai selesai — tinggal 8.2 laporan pelanggaran, 8.3 impor massal, 10.6 E2E, 10.7 responsif |
 | **4 (PRD)** | Manajemen Pengguna, Impor Masal, Polish | ⬜ Belum |
 
 ## Konvensi
@@ -419,10 +424,14 @@ bisa dimanipulasi lewat Inspect Element.
   > `test_mencapai_batas_pelanggaran_tidak_lagi_menutup_sesi` dan
   > `test_pelanggaran_berbobot_nol_tidak_menaikkan_counter`.
 
-- [ ] ⬜ 5.6 Deteksi Pindah Tab / Fullscreen / blokir klik kanan — *Fase 1 (PRD)*
-  > Endpoint lognya sudah siap (5.5); yang belum adalah sisi client-nya
-  > → **1B3a** (blokir ringan, bobot 0) lalu **1B3b** (deteksi berat, bobot 1).
-  > Nol perubahan backend.
+- [x] ✅ 5.6 Deteksi Pindah Tab / Fullscreen / blokir klik kanan — *Fase 1 (PRD)* `[Sedang]`
+  > **1B3a** (blokir ringan, bobot 0) + **1B3b** (deteksi berat, bobot 1) sudah
+  > selesai: `resources/js/exam-guard.js` (IIFE `window.ExamGuard`, tanpa
+  > framework) + partial `resources/views/exam/_guard-scripts.blade.php`.
+  > Bobot 0 masuk tabel `violations` tanpa menaikkan `violation_count`
+  > (lihat 5.5); bobot 1 menaikkan counter dan memicu auto-submit saat
+  > menyentuh `max_violations`.
+  > Endpoint lognya sudah siap sejak 5.5. Nol perubahan backend.
 
 ## 6. Frontend & Blade Views
 
@@ -553,8 +562,83 @@ bisa dimanipulasi lewat Inspect Element.
 
 ## 8. Additional Features
 
-- [ ] ⬜ 8.1 Ekspor rekap nilai ke Excel/CSV — *Fase 3 (PRD)*
+- [x] ✅ 8.1 Ekspor rekap nilai ke Excel/CSV — *Fase 3 (PRD)* `[Selesai 3B]`
+  > **Formatnya CSV, bukan `.xlsx`.** Pustaka spreadsheet baru (PhpSpreadsheet,
+  > OpenSpout) adalah dependensi besar untuk satu tombol, sedangkan yang
+  > dibutuhkan guru sebenarnya adalah angka yang bisa dibuka di
+  > Excel/Numbers/Google
+  > Sheets. `fputcsv` + BOM UTF-8 + pemisah koma (RFC 4180, dengan
+  > `escape: ''` eksplisit) + `Content-Disposition: attachment` sudah memenuhi
+  > itu. Sel juga disanitasi
+  > dari CSV injection (`= + - @` di awal sel diberi awalan `'`), karena
+  > teks jawaban siswa ikut masuk ke file.
+  > ⚠️ Pemisah **`;` → `,`** (Catatan Teknis № 27). Semicolon adalah default
+  > *lokal* Excel ID, bukan standar; memakainya membuat file tidak bisa
+  > dibuka benar oleh Excel EN/Numbers/Python/pandas. Kalau di satu mesin
+  > kolom tetap menyatu, itu **Pengaturan Impor** lokal mesin itu yang
+  > menentukannya — bukan format file-nya.
+  > **Rekap (bukan cuma ekspor) ikut jadi.** Laporan tanpa layar rekap tidak
+  > bisa dipakai untuk memutuskan remidial, jadi 8.1 menyelesaikan § 2F: halaman
+  > rekap per ujian **dan** drilldown jawaban per siswa.
+  > - **`exams.passing_score` (KKM)** — kolom baru, `decimal(5,2)` **nullable
+  >   tanpa default numerik**. KKM bersifat per-ujian, jadi default akan
+  >   mengikat semua ujian lama ke angka tebakan; `null` dirender "Tanpa KKM"
+  >   dan tidak pernah diam-diam jadi "Remidial".
+  >   ⚠️ **KKM terkunci begitu ujian punya sesi.** Menaikkannya setelah nilai
+  >   keluar akan mengubah Lulus → Remidial untuk siswa yang sudah mengikuti,
+  >   jadi form menampilkan isian read-only + penjelasan, `UpdateExamRequest`
+  >   menolak nilai yang diisi, dan `ExamManagementService::update()` melewatinya.
+  > - **`ResultStatus` (enum baru)** — satu-satunya tempat aturan status rekap:
+  >   `NotGraded` → `AwaitingManual` → `NoKkm` → `Lulus`/`Remidial`, urutan ini
+  >   sengaja dan tidak boleh ditukar. Konsekuensi yang harus diingat:
+  >   **soal uraian yang belum dinilai membuat status selalu "Perlu Dinilai
+  >   Manual"**, apa pun persentasenya — Lulus/Remidial baru mungkin kalau
+  >   paketnya tidak punya uraian, atau setelah penilaian manual (sub-tahap
+  >   berikutnya). Manual scoring uraian sengaja DITUNDAH: halaman rekap
+  >   menandai "Perlu Dinilai Manual", tanpa form input nilai.
+  > - **Pembagi persentase = `max_score` (seluruh paket)**, bukan poin yang
+  >   sudah dinilai — kalau tidak, unanswered akan terlihat menambah nilai.
+  > - **Dua bug yang ditemukan saat verifikasi langsung (bukan oleh test):**
+  >   1. `AVG(score / max_score * 100)` mengembalikan **0** di MariaDB —
+  >      pembagian bulat pada `decimal / decimal`. Rata-rata kelas tampil
+  >      0% padahal ada nilai. Diperbaiki dengan literal desimal
+  >      `score * 100.0 / NULLIF(max_score, 0)` + `withCount` per sesi.
+  >   2. `rtrim(number_format($n, 0, ',', ''), '0')` untuk format poin
+  >      memakan nol di akhir bilangan bulat: skor **10 tampil "1 poin"**,
+  >      100 tampil "1 poin". Angka yang paling menyesatkan justru untuk
+  >      hitungan remidial. Diganti helper tunggal `App\Support\Poin::format()`
+  >      (koma desimal, titik ribuan, nol di akhir bilangan utuh) dan diuji
+  >      langsung di `tests/Unit/PoinTest.php`.
+  >  Plus satu bug model yang baru terlihat di drilldown: `is_correct` di-cast
+  >  `boolean`, jadi **NULL terbaca `false`** di level model — soal uraian yang
+  >  belum dinilai tampil sebagai "Salah". Ditambah `StudentAnswer::isGraded()`
+  >  yang membaca nilai mentah, dipakai view rekap.
+  > Berkas: `app/Enums/ResultStatus.php` (baru) ·
+  > `app/Services/ReportService.php` (baru) · `app/Support/Poin.php` (baru) ·
+  > `app/Http/Controllers/ReportController.php` (baru) ·
+  > `database/migrations/2026_10_02_000001_add_passing_score_to_exams_table.php`
+  > (baru) · `resources/views/reports/{index,show,session}.blade.php` (baru) ·
+  > `routes/web.php` · `app/Models/Exam.php` · `app/Models/StudentAnswer.php` ·
+  > `app/Services/ExamManagementService.php` ·
+  > `app/Http/Requests/Exam/{StoreExamRequest,UpdateExamRequest}.php` ·
+  > `resources/views/exams/form.blade.php` · `resources/views/partials/topbar.blade.php`
+  > (`id="app-topbar"` sebagai hook cetak) · `resources/css/app.css` ·
+  > `tests/Feature/Exam/ExamReportTest.php` (baru, 22 test) ·
+  > `tests/Feature/Exam/ExamCrudTest.php` (+5 test KKM) · `tests/Unit/PoinTest.php`
+  > (baru).
+  > Catatan cetak: `resources/css/app.css` membungkus blok `.dark` di
+  > `@media screen` sehingga token cetak selalu memakai token terang (tanpa
+  > daftar warna ganda), lalu `@media print` menyembunyikan `#app-sidebar`,
+  > `#app-topbar`, dan `[data-print="hide"]` serta memberi
+  > `print-color-adjust: exact` pada `[data-print="keep"]`.
+
 - [ ] ⬜ 8.2 Laporan & visualisasi pelanggaran — *Fase 3 (PRD)*
+  > Rekap 3B sudah menyiapkan kolom "Jumlah Pelanggaran" per sesi dan blok
+  > ringkasan waktu/pelanggaran di drilldown. Yang tersisa: halaman laporan
+  > untuk **pengawas** (`resources/views/dashboard/pengawas.blade.php` belum
+  > ada — sekarang hanya ada `siswa`, `guru`, dan `admin`). Laporan ini
+  > sudah punya datanya lengkap di server: test 3B memastikan angka
+  > pelanggaran sengaja tidak dirender ke siswa, bukan dihapus dari database.
 - [ ] ⬜ 8.3 Impor masal akun siswa/guru — *Fase 4 (PRD)*
 
 ## 9. System Automation & Enforcement
@@ -979,7 +1063,7 @@ setiap akhir ronde verifikasi, agar ronde berikutnya mulai dari nol.
 >     sesi dihitung ulang dari `SUM(score)` di database — jadi nilai uraian
 >     manual yang nanti diisi guru tidak tertimpa saat sesi dinilai ulang.
 >     (f) **Nilai TIDAK bocor ke payload `state` ruang ujian** — visibilitas
->     ke siswa diatur `show_score` pada 3B (diuji dengan
+>     ke siswa diatur `show_score` pada **3E** (diuji dengan
 >     `assertJsonMissingPath('state.score')`).
 
 > 35. **Template baku & panduan import diperkaya (perbaikan 2C 2026-09-29).**
@@ -1202,6 +1286,181 @@ setiap akhir ronde verifikasi, agar ronde berikutnya mulai dari nol.
    per field) · update ber-sesi tetap boleh judul/konfigurasi · render form
    (hook picker & paket terkunci).
 
+> **Perbaikan 2B 2026-10-02 — "sudah set jadwal 1 jam ke depan tapi statusnya
+> masih Terjadwal dan siswa tidak bisa masuk".**
+>
+> **Sebabnya (dibuktikan, bukan ditebak).** `config/app.php` menulis
+> `'timezone' => 'UTC'` secara HARDCODE, padahal `APP_TIMEZONE=Asia/Jakarta`
+> sudah ada di `.env` — jadi env itu mati. Setiap key lain di file tersebut
+> memakai `env()`; hanya `timezone` yang lupa. Nilai inilah yang diteruskan ke
+> `date_default_timezone_set()` oleh `LoadConfiguration`, jadi satu-satunya
+> penentu zona waktu seluruh aplikasi: `now()`, `Carbon::parse()` atas string
+> dari `<input type="datetime-local">`, dan semua `->format()`.
+>
+> `<input type="datetime-local">` mengirim string **jam dinding tanpa zona**
+> (`2026-10-02T17:00`). Guru mengetik jam WIB; `Carbon::parse()` membacanya
+> sebagai UTC; `now()` juga UTC. Jendelanya **benar** 7 jam di masa depan.
+> Yang membuat bug ini tak terlihat: kolomnya konsisten di layar — ketik
+> `17:02`, tampil `17:02` — karena input dan output sama-sama salah di zona
+> yang sama. Yang salah hanya perbandingannya dengan `now()`. Bukti dari baris
+> milik pengguna sendiri (`exams` #4):
+>
+> ```
+> start_time = 2026-10-02 17:02:00   end_time = 17:10:00
+> saat itu   = 10:54 UTC  =  17:57 WIB
+> SEBELUM  : now 10:54 UTC  <  start 17:02 UTC  ->  scheduled  (7 jam overexpression)
+> SESUDAH  : now 17:57 WIB vs jendela 17:02–17:10 -> finished    (benar, jendela lewat)
+> UJIAN BARU "sekarang", jendela 60 menit  ->  ongoing, isOpenForStudent = true
+> ```
+>
+> Rantainya: `EntryController::index()` memfilter `openForStudent()`
+> (`start_time <= now() AND end_time >= now()`) sehingga ujian tidak muncul di
+> daftar siswa, dan `ExamPolicy::join()` → `isOpenForStudent()` menolak token
+> yang benar. `deadlineFor()` sendiri sudah benar (`min(sekarang + durasi,
+> end_time)`), jadi tidak disentuh.
+>
+> **Perbaikan.** `config/app.php` → `env('APP_TIMEZONE', 'UTC')` (+
+> `config:clear`). `.env` **tidak** disentuh — env var-nya sudah ada, cuma
+> belum dibaca. Agar guru tahu jam dinding mana yang dipakai,
+> `exams/form.blade.php` menampilkan
+> `Semua waktu memakai zona Asia/Jakarta (WIB, UTC+7).` di card "Jadwal &
+> Durasi" — pada cabang editable **dan** cabang terkunci, memakai token yang
+> sudah ada (`text-caption text-secondary`, pola hint yang sama dengan
+> "Waktu mengerjakan per siswa dihitung sejak sesi dimulai"). Labelnya
+> diturunkan dari `config('app.timezone')` + `now()->format('T')` +
+> `offsetHours`, bukan ditulis statis, supaya tidak bisa melenceng dari
+> `.env`. Tanpa kelas atau warna Tailwind baru.
+>
+> **Regresi dikunci.** (a) `test_zona_waktu_aplikasi_mengikuti_env_bukan_hardcode`
+> — `config('app.timezone')` harus sama dengan `env('APP_TIMEZONE')`; karena
+> `phpunit.xml` tidak menimpa `APP_TIMEZONE`, nilainya sama dengan aplikasi
+> sungguhan. **Dibuktikan menangkap bug**: config dikembalikan sementara ke
+> `'UTC'` dan test ini gagal (`'Asia/Jakarta'` ≠ `'UTC'`). (b)
+> `test_jam_dinding_yang_diketik_guru_konsisten_setelah_disimpan` — nilai
+> `Y-m-d\TH:i` yang dikirim form, diformat balik dari database, harus
+> identik; jendela "sekarang" langsung `Ongoing`. (c)
+> `test_form_jadwal_menuliskan_zona_waktu_yang_dipakai` — hint muncul di
+> form tambah **dan** form terkunci. (d)
+> `test_ujian_jendela_satu_jam_dari_sekarang_langsung_bisa_dimasuki_siswa`
+> — replikasi end-to-end laporan pengguna: guru buat ujian jendela 60 menit
+> dari string `datetime-local`, siswa melihatnya di daftar, tokennya dipakai,
+> sesi terbentuk dengan `deadline` utuh 60 menit.
+>
+> **Dua jebakan test yang sempat muncul** (bukan bug aplikasi): (i) Carbon 3
+> `diffInMinutes()` bertanda — `parsed->diffInMinutes(now())` negatif untuk
+> waktu yang akan datang, jadi harus `greaterThan()`. (ii) `datetime-local`
+> hanya berpresisi MENIT, jadi `now()->addMinute()` bisa masih ~1 detik di
+> depan; `subMinute()` dipakai supaya jendela benar-benar sudah terbuka tanpa
+> bergantung pada detik ke-0.
+>
+> **Verifikasi end-to-end** (dev server + `curl.exe`): login `guru` → form
+> menampilkan hint zona → POST jadwal `18:54`–`19:54` (jam lokal saat itu
+> 18:54) → badge di daftar guru **Berlangsung** → login siswa `24001` →
+> ujian muncul di daftar → `POST token` → **302 ke `/exam/session/25`** →
+> sesi `ongoing`, `deadline 19:54:00` (terbatas `end_time`), jawaban
+> ter-seed. Ujian uji, sesinya, dan 4 gambar impor yatim dihapus lagi; bank
+> soal & Storage dikembalikan ke kondisi sebelum verifikasi.
+>
+> **Temuan yang sengaja TIDAK dibenahi di ronde ini** (dilaporkan, tidak
+> dikerjakan): kolom `exams.status` hanya ditulis saat create/update lalu
+> **tidak pernah di-refresh** — DB menunjukkan #1 `ongoing` padahal sudah
+> `finished`, #3 `scheduled` padahal `finished`. Tidak menimbulkan bug yang
+> terlihat karena badge sudah benar memakai `effectiveStatus()`, dan
+> `scopeOpenForStudent()` sama sekali tidak memfilter kolom itu. Related:
+> `ExamStatus::Draft` tidak pernah di-assign di mana pun (default migration
+> `draft`) dan `Exam::scopeVisible()` yang memakainya adalah **dead code** —
+> tidak pernah dipanggil — jadi ujian `draft` akan bocor ke daftar siswa kalau
+> nanti dipakai. Pembersihan ini layak jadi ronde tersendiri.
+>
+> **Efek samping yang perlu diketahui.** Nilai `datetime` yang sudah tersimpan
+> di-*reinterpretasi*, bukan dikonversi (tanpa migrasi): #1 dan #3 jadi
+> `finished`, #2 tetap terbuka, dan `created_at`/`updated_at` di semua tabel
+> bergeser 7 jam saat ditampilkan. Benar untuk data yang ditulis setelah
+> zona diperbaiki.
+>
+> **File berubah:** `config/app.php`,
+> `resources/views/exams/form.blade.php`,
+> `tests/Feature/Exam/ExamCrudTest.php`,
+> `tests/Feature/Exam/ExamEntryTest.php`, `tasklist.md`.
+> **Nol perubahan pada:** `.env`, `prd.md`, `DESIGN_SYSTEM.md`, migration,
+> seeder, model, policy, middleware, route, service, dan logika bisnis
+> ujian — `Exam`, `ExamStatus`, `ExamPolicy`, `ExamManagementService`, dan
+> `ExamSessionService` semuanya **tidak berubah satu baris pun**.
+> ✅ **206 test Laravel / 957 assertion hijau** (4 test baru),
+> `pint --test` 102 file bersih. Tidak ada aset frontend baru, jadi
+> `npm run build` tidak perlu dijalankan.
+
+> **Perbaikan 2B-2 2026-10-02 — "sidebar siswa cuma ada Dasbor".**
+>
+> **Dua masalah, bukan satu.** (1) Route `student.exams` (`/student/exams`)
+> sudah ada lengkap dengan form token, tapi **tidak pernah muncul di sidebar**
+> — siswa hanya bisa masuk lewat link teks inline di alert dasbor
+> (`dashboard/siswa.blade.php:11,18`) atau dengan mengetik URL. (2) Entri
+> Dasbor memakai `:active="request()->routeIs('student.*')"`, yang match ke
+> SEMUA route berawalan `student.` — termasuk `student.exams`. begitu menu
+> Ujian ditambahkan, Dasbor akan tetap menyala di halaman Ujian. Jadi
+> perbaikannya harus dua-duanya dalam satu blok; menambah menu saja akan
+> memunculkan bug highlight ganda.
+>
+> **Yang diubah** — hanya blok `@role('siswa')` di
+> `resources/views/partials\sidebar.blade.php`:
+>
+> - Dasbor → `routeIs('student.dashboard')` (pola persis).
+> - Entri baru **Ujian** → `route('student.exams')`, ikon `exam` (sudah ada
+>   di `components/icon.blade.php:22`, nol SVG/kelas baru), aktif pada
+>   `routeIs('student.exams*')` — wildcard `Str::is` supaya route turunannya
+>   ikut tertanding bila kelak ada halaman baru di bawahnya.
+>
+> Label mengikuti `DESIGN_SYSTEM.md` § 4 (item sidebar: *Dashboard · Ujian ·
+> Monitoring · Nilai*); judul halamannya tetap "Ujian Tersedia".
+> `x-menu-link` sudah menyediakan empat sinyal state aktif (`aria-current`,
+> border kiri putih, `font-semibold`, `bg-white/10`) — komponennya tidak
+> disentuh. Tanpa kelas atau warna Tailwind baru.
+>
+> **Menu siswa sengaja hanya 2 item.** Halaman siswa yang benar-benar ada
+> baru `student.dashboard` dan `student.exams`; `exam.room` memakai
+> `layouts/exam` (bebas distraksi, tanpa sidebar) dan `reports.index` ada di
+> dalam grup `role:admin,guru`. Item Nilai / Laporan Pelanggaran adalah
+> Fase 3B & 3C — **3B sudah ada per 2026-10-03** (`/reports`, khusus guru),
+> jadi halaman rapor nilai untuk SISWA tetap belum ada dan item itu masih
+> disengaja tidak dipakai. Ditulis sebagai komentar di Blade supaya tidak
+> dipakai orang lain sebelum fasenya benar-benar dikerjakan.
+>
+> **Regresi dikunci** (3 test baru di `ExamEntryTest.php`, pakai helper
+> `menuLinks()` berakar XPath `//aside[@data-sidebar]//nav//a` — Log Out
+> adalah `<button>` dalam `<form>` di luar `<nav>`, jadi tidak ikut terhitung):
+> (a) `test_sidebar_siswa_memuat_link_menu_ke_daftar_ujian` — label **dan**
+> href persis `['Dasbor','Ujian']`. **Dibuktikan menangkap bug**: entri Ujian
+> dihapus sementara → test gagal. (b)
+> `test_penanda_halaman_aktif_berpindah_sesuai_halaman_siswa` — di dasbor
+> aktif `Dasbor`, di daftar ujian aktif `Ujian`, **tepat satu** yang aktif.
+> **Dibuktikan menangkap bug**: `routeIs('student.*')` dikembalikan sementara
+> → test gagal (`['Dasbor']` di halaman Ujian). (c)
+> `test_menu_sidebar_siswa_tidak_menampilkan_menu_guru` — entri `@role` tidak
+> bocor ke menu guru/admin.
+>
+> Label dibaca lewat `menuLinks()`, **bukan** `assertSee`: kata "Ujian" juga
+> muncul di alert dasbor ("Ujian sedang berjalan"), jadi `assertSee('Ujian')`
+> akan lolos bahkan saat menunya tidak ada.
+>
+> **Active state dibaca dari `aria-current="page"`**, bukan dari kelas
+> Tailwind — itu yang paling stabil untuk diuji (§ 24 melarang active state
+> bergantung pada warna saja).
+>
+> **Verifikasi end-to-end** (dev server + `curl.exe`, parse `<nav>`):
+> siswa di `/student/dashboard` → menu `Dasbor · Ujian`, aktif `Dasbor`;
+> di `/student/exams` → aktif `Ujian`. Guru di `/exams` → 5 menu tetap utuh
+> (`Dasbor, Mata Pelajaran, Bank Soal, Kelola Ujian, Rekap & Pelanggaran`),
+> aktif `Kelola Ujian`. Nol perubahan pada database.
+>
+> **File berubah:** `resources/views/partials/sidebar.blade.php`,
+> `tests/Feature/Exam/ExamEntryTest.php`, `tasklist.md`.
+> **Nol perubahan pada:** route, controller, model, `@role` blok guru/admin,
+> dan komponen `x-menu-link` / `x-icon`.
+> ✅ **209 test Laravel / 968 assertion hijau** (3 test baru),
+> `pint --test` 102 file bersih. Tidak ada aset frontend baru, jadi
+> `npm run build` tidak perlu dijalankan.
+
 ## 2C — Import Word (Sub-tahap, Selesai — 2026-09-28)
 
 > Cakupan: item **6.7** (pratinjau hasil ekstraksi) + **9.2** (sanitasi teks
@@ -1261,6 +1520,166 @@ setiap akhir ronde verifikasi, agar ronde berikutnya mulai dari nol.
 > round-trip diperluas: `assertCount(4)` + asersi gambar template ikut
 > terekstrak (`image_path`). **190 test / 863 assertion hijau.**
 
+> **Perbaikan 2C 2026-10-02 — import .docx gagal: XML rusak + penandaan merah.**
+>
+> **Sebabnya (dibuktikan, bukan ditebak).** `storage/logs/laravel.log` mencatat
+> `DOMDocument::loadXML(): StartTag: invalid element name in Entity, line: 2`
+> dari `vendor/phpoffice/phpword/.../Shared/XMLReader.php:88`. Artinya
+> `word/document.xml` di dalam .docx **tidak well-formed** — ada `<` atau `&`
+> mentah di dalam teks (mis. `2 < x`). `HandleExceptions` Laravel mengubah
+> warning PHP itu jadi `ErrorException` → **HTTP 500**, bukan pesan import.
+> Recreate persis dengan `Settings::setOutputEscapingEnabled(false)` (default
+> PhpWord 1.1 — sumber yang sama seperti Catatan № 34(b)) menghasilkan error
+> identik. Di luar Laravel, `IOFactory::load()` justru "berhasil" tapi
+> dokumennya kosong → guru hanya melihat "Tidak ada soal yang terdeteksi".
+>
+> **Perbaikan.** `WordQuestionParser::loadDocument()` kini punya jalur
+> pemulihan bertingkat, tanpa mengubah kontrak publik `parse()`:
+> 1. `isZipPackage()` — .docx harus ZIP ber-signature `PK`. .doc lama/RTF/PDF
+>    yang dipaksa ber ekstensi .docx tetap ditolak dengan pesan lama
+>    "Dokumen bukan file Word (.docx) yang valid."
+> 2. `readDocument()` — baca sambil **menelan warning internal PhpWord**
+>    (`set_error_handler`) dan menganggap dokumen kosong sebagai gagal.
+> 3. `repairDocument()` — tulis ulang .docx ke temp dengan tiap part
+>    `.xml`/`.rels` di-escape ulang (`escapeStrayMarkup()`: `<` yang tidak
+>    memulai tag → `&lt;`, `&` yang belum entity → `&amp;`; urutan `<` dulu
+>    supaya tidak ter-escape ganda). Media diteruskan mentah. Temp dihapus
+>    setelah load karena reader PhpWord sudah menyalin gambar ke temp-nya.
+> 4. Gagal juga → `RuntimeException` dengan pesan **yang bisa ditindaklanjuti**
+>    (simpan ulang dari Microsoft Word), dan pesan itu yang dirender di field
+>    `file` oleh `QuestionImportController::parse()`.
+>
+> **Penandaan merah pada bagian yang terdampak** (task yang diminta; memakai
+> token `danger` yang sudah terkunci di `DESIGN_SYSTEM.md` § 16/§ 17, tanpa
+> warna/kelas baru): `import.blade.php` — zona unggah dapat `border-danger`
+> + `outline-2 outline-danger/40` + `aria-invalid` + ikon/label merah saat
+> `@error('file')`. `import-preview.blade.php` — kartu butir yang bermasalah
+> dapat outline merah penuh + `id="soal-N"` + badge "Perbaiki dulu"; field
+> penyebab (teks, tiap opsi, poin) dapat `border-danger` + outline + pesan
+> dengan `aria-invalid`/`aria-describedby`; grup opsi+kunci diberi satu
+> outline (kunci wajib menunjuk opsi terisi); plus `x-alert` ringkasan di
+> kepala halaman yang mengait nomor butir bermasalah ke kartunya.
+>
+> **Dua jebakan yang ditemukan & dikunci dengan test.**
+> (a) `ViewErrorBag::first()` mengembalikan **string kosong**, bukan `null`,
+> untuk kunci yang tidak ada — jadi `!== null` selalu benar dan semua kartu
+> akan ditandai merah. Keberadaan error dicek dengan `has()` dulu. Kunci error
+> juga berbentuk `questions.3.options` (titik di dalam string), jadi
+> `get()`/dot-notation tidak bisa dipakai — difilter per awalan kunci.
+> (b) Menulis `@class([...])` **dan** atribut `class="..."` literal pada
+> elemen yang sama menghasilkan **DUA atribut `class`**, dan peramban hanya
+> membaca yang pertama — outline merahnya tidak pernah tampil walau string-nya
+> ada di HTML. Terbukti juga di `components/button.blade.php`: `class="w-full"`
+> di tombol submit login diam-diam hilang. Sudah diperbaiki ke
+> `$attributes->class([...])`, dan `assertNoDuplicateClassAttribute()`
+> menjaganya.
+>
+> **File berubah:** `app/Services/WordQuestionParser.php`,
+> `resources/views/questions/import.blade.php`,
+> `resources/views/questions/import-preview.blade.php`,
+> `resources/views/components/button.blade.php`,
+> `tests/Feature/Question/QuestionImportTest.php`, `tasklist.md`.
+> **Nol perubahan pada:** `prd.md`, `DESIGN_SYSTEM.md`, migration, seeder,
+> `.env`, `HtmlSanitizer`, route, controller, Form Request, skema tabel.
+> ✅ **197 test Laravel / 901 assertion hijau** (7 test baru / 38 asersi:
+> outline merah di unggah & pratinjau, pratinjau polos tanpa merah, salvage
+> XML rusak, dua kelas penolakan berbeda), `pint` 62 file bersih,
+> `npm run build` OK dan semua kelas baru (`outline-2`, `outline-danger/30`,
+> `/40`, `/60`, `outline-offset-1/2/4`, `scroll-mt-6`) terkonfirmasi
+> terkompilasi ke CSS.
+
+> **Perbaikan 2C 2026-10-02 — "The questions field is required." + tag `<p>`
+> yang harus dihapus guru manual.**
+>
+> **Sebabnya (dibuktikan lewat reproduksi langsung, bukan ditebak).** PHP
+> mengubah **TITIK pada nama field POST** menjadi underscore (warisan
+> `register_globals`, masih aktif sampai hari ini):
+> `parse_str('questions.0[keep]=1')` → `['questions_0' => …]`, sedangkan
+> `parse_str('questions[0][keep]=1')` → `['questions' => [0 => …]]`.
+> `import-preview.blade.php` menuliskan atribut `name="questions.0[text]"`,
+> jadi server menerima `questions_0` dan
+> `$request->input('questions')` **selalu `null`** → rule
+> `'questions' => ['required', …]` gagal 100% deterministik, untuk semua
+> guru dan semua dokumen. Dibuktikan dengan alur nyata (login → unduh
+> template → unggah → POST body persis seperti peramban): body bergaya
+> titik → 422 `"The questions field is required."`; body yang sama ditulis
+> ulang dengan kurung siku → lolos ke validasi per-butir. **Test lama tidak
+> menangkapnya** karena `$this->post($url, ['questions' => […]])` mengoper
+> array PHP secara langsung sehingga parser variabel PHP tidak pernah ikut.
+>
+> **Perbaikan.** Dua bentuk path di view, sengaja dipisah dan diberi
+> komentar: `$nPath = "questions[{$index}]"` untuk atribut `name` (WAJIB
+> kurung siku), `$dPath = "questions.{$index}"` untuk `old()`, kunci
+> error-bag, `for` `<x-label>`, dan `id`/`aria-describedby` — semuanya
+> memang berbasis notasi titik. Rule `questions.*.text` dan kunci error
+> dari `after()` tetap bertitik; `data_get` & pencocokan awalan kunci
+> tetap bekerja.
+>
+> **`<p>` hilang dari teks hasil import.** Sumbernya
+> `WordQuestionParser::joinParagraphs()` yang selalu membungkus hasil dengan
+> `'<p>'.implode('</p><p>', …).'</p>'`. Tapi `question.text` di seluruh
+> aplikasi adalah **TEKS POLOS**: ruang ujian (`exam/room.blade.php`)
+> merendernya dengan `{{ }}` + `whitespace-pre-line`, dan pratinjau
+> menampilkannya apa adanya di dalam `<textarea>` — jadi siswa melihat
+> `<p>` literal saat ujian, dan guru harus menghapus tag itu manual sebelum
+> menyimpan. `joinParagraphs()` kini `implode("\n", $parts)` (tanpa
+> pembungkus), dan `TextBreak` (Shift+Enter) di `flattenContainer()` juga
+> jadi `"\n"` alih-alih `<br>`. Opsi tidak pernah terpengaruh
+> (`finalizeOptions()` sudah polos).
+>
+> **Tiga jebakan lain yang ditemukan saat perbaikan (semuanya nyata, bukan
+> tebakan).**
+> (a) **Opsi kosong bikin validasi gagal.** Pratinjau merender lima slot
+>     opsi A–E dan hanya mengisi yang berisi; slot kosong ikut terkirim
+>     sebagai `""` → middleware `ConvertEmptyStringsToNull` menjadikannya
+>     `null` → rule `string` polos gagal dengan pesan teknis *"The
+>     questions.0.options.E field must be a string."* Rule
+>     `questions.*.options.*` kini `nullable`; `filledOptions()` sudah
+>     menyaringnya lagi.
+> (b) **Pesan kustom `after()` hilang diam-diam.** `keptQuestions()` memakai
+>     `validated()`, yang melempar `ValidationException` begitu **satu saja**
+>     rule dasar gagal — sehingga seluruh pesan kustom ("opsi kurang",
+>     "kunci salah", "pilih minimal satu soal") tidak pernah sempat
+>     ditambahkan. kini membaca input mentah lewat `validationData()`.
+> (c) **`max_input_vars`.** PHP memotong `$_POST` diam-diam di atas 1000
+>     variabel; tiap butir memakai ±9–10 field, jadi dokumen 100 soal
+>     menyentuh batas itu. Tanpa guard, separuh soal akan tersimpan tanpa
+>     jejak dan guru diberi laporan "berhasil". `store()` kini membandingkan
+>     jumlah butir terkirim vs jumlah butir di sesi pratinjau dan menolak
+>     dengan pesan Indonesia yang bisa ditindaklanjuti. `validSession()`
+>     juga menolak sesi dengan `questions === []` (sebelumnya `[] === null`
+>     bernilai false, jadi pratinjau tanpa satu pun input lolos).
+>
+> **Regresi dikunci lewat parser PHP sungguhan.** Test baru mengambil
+> *successful controls* dari HTML hasil render (DOMDocument + DOMXPath,
+> `symfony/dom-crawler` tidak terpasang), lalu/urlencode-kan dan
+> `parse_str()`-kan — `parse_str()` adalah parser variabel yang sama dengan
+> yang merusak nama field, jadi test ini benar-benar gagal bila view
+> dikembalikan ke notasi titik. Ditambah assertion regex
+> `assertDoesNotMatchRegularExpression('/name="questions\.\d+\[/')`.
+>
+> **Verifikasi end-to-end** (dev server + `curl.exe`, login `guru`): unduh
+> template → unggah → 4 soal terdeteksi → pratinjau **0 tag `<p>`** → POST
+> field hasil render → **302 ke `/questions` tanpa error** → 4 soal
+> tersimpan dengan teks polos, opsi A–D, kunci B & C, uraian tanpa kunci.
+> Data uji tersebut lalu dihapus lagi (bank soal kembali ke 11 soal).
+> Catatan: `×`/`²` yang sempat tampak rusak di dump database adalah artefak
+> harness PowerShell 5.1 (`Get-Content` default ANSI/CP1252), bukan bug
+> aplikasi — parser menghasilkan UTF-8 benar (`c397` = ×, `c2b2` = ²).
+>
+> **File berubah:** `resources/views/questions/import-preview.blade.php`,
+> `app/Http/Requests/Question/ImportStoreRequest.php`,
+> `app/Http/Controllers/QuestionImportController.php`,
+> `app/Services/WordQuestionParser.php`,
+> `tests/Feature/Question/QuestionImportTest.php`, `tasklist.md`.
+> **Nol perubahan pada:** `prd.md`, `DESIGN_SYSTEM.md`, migration, seeder,
+> `.env`, `HtmlSanitizer`, route, middleware, model, skema tabel, render
+> ruang ujian. Tidak ada kelas/warna Tailwind baru.
+> ✅ **202 test Laravel / 937 assertion hijau** (5 test baru / 36 asersi:
+> nama field kurung siku, alur simpan ala peramban, formulir terpotong,
+> pesan kustom saat rule dasar gagal, teks import bebas `<p>`/`<br>`),
+> `pint --test` 102 file bersih.
+
 ## 3A — Auto-Grading & Nilai Sesi (Sub-tahap, Selesai — 2026-09-29)
 
 > Cakupan: item **4.4** (PRD § 2F) — perhitungan nilai otomatis saat ujian
@@ -1296,7 +1715,7 @@ setiap akhir ronde verifikasi, agar ronde berikutnya mulai dari nol.
    `answers.question` (2 query, max ~100 soal).
 4. **Kontrak payload ruang ujian tidak berubah.** `state()` endpoint JSON
    tidak menyertakan `score` — visibilitas nilai ke siswa diatur kolom
-   `show_score` pada 3B. Diuji `assertJsonMissingPath('state.score')`.
+   `show_score` pada **3E**. Diuji `assertJsonMissingPath('state.score')`.
 5. **Model.** `ExamSession::isGraded()` (= `score !== null`) — penanda "sudah
    pernah dinilai" untuk 3B (rekap) dan test.
 6. **Test.** `tests/Feature/Exam/ExamGradingTest.php` (baru, 9 skenario):
@@ -1306,3 +1725,357 @@ setiap akhir ronde verifikasi, agar ronde berikutnya mulai dari nol.
    tanpa bocor skor · waktu habis (403 → `auto_submitted` + dinilai) ·
    client-diam (`closeIdleSessions` → dinilai). Plus pembaruan kontrak
    `test_submit_menutup_sesi_dan_menghitung_nilai` di `ExamApiTest` (№ 34).
+
+---
+
+## 3C — Penilaian Manual Uraian (Sub-tahap, Selesai — 2026-10-03)
+
+> Cakupan: menutup celah yang tidak bisa ditutup auto-grading. **Nol
+> perubahan pada:** `prd.md`, `DESIGN_SYSTEM.md`, migration, skema tabel,
+> `.env`, `ResultStatus` (urutan pemeriksaan `fromSession()` tidak diubah),
+> kolom rekap, dan format CSV.
+> ✅ **297 test / 1245 assertion hijau** (48 test di `ExamReportTest`),
+> `pint` 113 file bersih, plus verifikasi HTTP nyata lewat kernel Laravel
+> (7 skenario, transaksi di-`rollback`).
+
+### Konteks: kenapa ini harus ada
+
+`ExamSessionService::grade()` **sengaja tidak menilai soal uraian**, jadi
+`score`/`is_correct`-nya tetap `null` sampai ada orang yang membacanya.
+Sebelum sub-tahap ini tidak ada jalan untuk menutup celah itu, sehingga
+`ResultStatus::AwaitingManual` tidak pernah bisa dilepas: paket yang memuat
+uraian **tidak pernah** menghasilkan status Lulus/Remidial. Rekap 3B sudah
+menampilkan badge "Perlu Dinilai Manual" — tapi tidak ada tombol untuk
+menyelesaikannya.
+
+### Keputusan yang mengikat (dipilih bersama, bukan default teknis)
+
+1. **Skor adalah satu-satunya sumber kebenaran.** `is_correct` **tidak pernah**
+   ditanyakan terpisah dan tidak pernah dihitung dari perband lain:
+   `is_correct = score > 0`. Jadi `7 dari 10` adalah "Benar" — bukan tiga
+   state (Benar/Parsial/Salah). Alasannya: kolom Benar/Salah di rekap memang
+   konsep pilihan ganda, dan `ResultStatus` menghitung "menunggu penilaian"
+   lewat `whereNull('is_correct')`; kalau "parsial" diwakili `null`, sesi
+   tidak akan pernah keluar dari `AwaitingManual`.
+2. **Uraian yang tidak dijawab otomatis 0 saat auto-grading.** Kalau tidak,
+   satu soal uraian kosong mengunci seluruh rekap kelas pada `AwaitingManual`
+   dan guru harus mengetik "0" di soal yang jelas kosong — hambatan tidak
+   sebanding dengan hasilnya. Konsekuensi harus diingat: `answers_ungraded`
+   kini hanya menghitung uraian yang **benar-benar** menunggu penilaian.
+3. **Nilai di atas maksimum DITOLAK, bukan dipotong.** Nilai yang dipotong ke
+   10 terlihat sah, sehingga guru tidak pernah tahu ada salah ketik.
+4. **Tidak ada kolom `graded_at`** (audit jejak siapa menilai kapan) dan tidak
+   ada peran `penggau` — keduanya di luar cakupan yang disepakati.
+5. **Tidak ada kolom per-soal di rekap/CSV.** Satu baris per siswa tetap.
+6. **Tidak ada pemilih pemisah saat unduh CSV.** Kalau kolom menyatu di satu
+   mesin, itu **Pengaturan Impor** lokal mesin itu; pemilih pemisah bisa
+   ditambahkan terpisah bila benar-benar dibutuhkan.
+
+### Yang dibuat / diubah
+
+| File | Isi |
+| --- | --- |
+| `app/Services/ManualGradingService.php` | **Baru.** `gradeEssay()`, `pointsMap()`, `maxPoints()`, penjaga `DomainException` |
+| `app/Http/Requests/Report/GradeEssayRequest.php` | **Baru.** Validasi batas atas, `answerId()`, `errorKey()`, `score()`, `after()`, `messages()` |
+| `app/Http/Controllers/ReportController.php` | `updateEssay()` + `showSession()` mengirim `$petaPoin` |
+| `routes/web.php` | `POST reports/sessions/{session}/answers/{answer}/grade` |
+| `resources/views/reports/session.blade.php` | Form penilaian per soal uraian + alert yang menempel di form yang benar |
+| `app/Services/ExamSessionService.php` | Cabang auto-0 untuk uraian kosong di `grade()` |
+| `app/Models/StudentAnswer.php` | `trashedQuestion()` + `isGraded()` baca atribut mentah |
+| `tests/Feature/Exam/ExamReportTest.php` | 22 test 3C |
+
+### Tiga jebakan yang harus dicatat, karena semuanya gagal diam-diam
+
+1. **JANGAN baca `input('answers[42]')` atau `validated('answers[42]')`.**
+   Laravel tidak mem-parse notasi kurung siku di keduanya; keduanya
+   mengembalikan `null` **tanpa error**. Akibatnya nilai uraian tersimpan 0
+   dan tidak ada kegagalan yang terlihat. `GradeEssayRequest::score()`
+   memakai `$this->validated('answers')[$this->answerId()]` sebagai gantinya.
+   Nama field memang `answers[<answer_id>]` (bukan `score` polos) karena
+   satu halaman merender banyak form — kunci polos salah atribusi dan mengisi
+   `old()` di setiap form. Kunci **error** pakai notasi titik (`answers.42`).
+2. **`updateEssay()` me-redirect ke `route('reports.session', $session)` secara
+   eksplisit, bukan `back()`.** Tanpa header `Referer` (bookmark, tombol
+   Kembali sebagian peramban) `back()` mendarat di `/` dan guru kehilangan
+   halaman tempat penilaiannya dikerjakan.
+3. **Soal yang di-soft-delete DIKECUALIKAN dari penilaian manual.** Ini bukan
+   sekadar kebijakan tampilan: `Exam::questions()` tidak memakai
+   `withTrashed()`, jadi `max_score` sesi tidak menghitung soal itu dan
+   `ExamSessionService::grade()` melewatinya. Kalau formnya tetap muncul,
+   guru bisa mengetik nilai yang masuk ke **pembilang** tanpa pernah masuk ke
+   **penyebut** — persentase rekap jadi angka yang tidak bisa dijelaskan.
+   Halaman menampilkan isinya (supaya guru bisa membaca) dengan catatan
+   "tidak lagi masuk hitungan nilai", dan endpoint-nya menolak dengan pesan
+   yang menyebut Bank Soal, bukan "dihapus permanen" yang menyesatkan.
+
+### Catatan harness yang HARUS diketahui sebelum menambah test flash
+
+`config/session.php` memakai `'serialization' => 'json'`. Di harness PHPUnit
+(`SESSION_DRIVER=array`, yang sebenarnya `NullSessionHandler`) tas `errors`
+**tidak terbawa ke request berikutnya**, jadi pesan hasil validasi tidak pernah
+sampai ke halaman. Gejalanya **sudah dibuktikan terjadi pada endpoint lama**
+(`login`, `exams.store`), jadi ini bukan efek samping fitur 3C — perilaku
+sungguhan di peramban sudah diverifikasi (flash error muncul di halaman
+tujuan, baik lewat `php artisan serve` + cookie jar maupun lewat kernel).
+
+Akibatnya, test dipisah dua level:
+
+- **Jalur HTTP** → `assertSessionHasErrors(['answers.<id>' => 'Nilai tidak boleh
+  lebih dari N poin.'])` dengan bentuk **asosiatif**, sekaligus mengunci teks
+  pesannya dan membuktikan nilai tidak tersentuh.
+- **Sisi render** → Blade dirender langsung dengan
+  `view(...)->with('errors', $tas)` (`renderDrilldown()` di
+  `ExamReportTest`), lalu diperiksa bahwa pesannya berada **di dalam** blok
+  `<form>` milik jawaban itu dan muncul **persis satu kali**.
+
+Bentuk tas di test harus berupa array
+`['default' => ['format' => 'html', 'messages' => [...]]]`, bukan objek
+`ViewErrorBag`: `Store::marshalErrorBag()` mengiterasi nilai `errors` dengan
+`foreach`, dan `ViewErrorBag` tidak mengimplementasikan `Traversable` dengan
+seluruh propertinya `protected` — jadi iterasinya nol kali dan tasnya sampai ke
+view dalam keadaan **kosong**.
+
+### Masih terbuka (tidak disentuh di 3C)
+
+- Jejak audit penilaian manual (`graded_at`, siapa menilai kapan).
+- Siswa meninjau jawabannya sendiri setelah ujian.
+- If there's a `pivot` exam_questions yang hilang, `maxPoints()` jatuh ke
+  `question.default_points` — jalur itu belum punya test khusus.
+
+---
+
+## 3E — Visibilitas Nilai (Sub-tahap, Selesai — 2026-10-03)
+
+> Cakupan: butir terakhir PRD § 2F — *"Visibilitas Nilai: opsi bagi guru untuk
+> langsung memperlihatkan atau menyembunyikan nilai dari dashboard siswa."*
+> ✅ **271 test Laravel / 1157 assertion hijau** (21 test baru: 16 feature +
+> 5 unit), `pint` 111 file bersih. **Nol perubahan pada:** `prd.md`,
+> `DESIGN_SYSTEM.md`, migration, skema tabel, `.env`, `ReportService`, tiga
+> view rekap guru, payload JSON ruang ujian, serta routing dan RBAC.
+
+### Konteks: yang sebenarnya ditemukan
+
+Kolom `exams.show_score` sudah ada sejak Fase 1 — ada di migration, ada
+checkbox di form, ada validasinya — **tapi tidak ada satu pun kode yang
+membacanya**. Janji untuk melengkapinya tercatat di empat tempat
+(`SessionController::submit()`, `ExamGradingTest`, dan dua catatan di
+tasklist ini), semuanya menunjuk "sub-tahap hasil/rekap" yang oleh 3B sudah
+selesai tanpa ikut menepatinya.
+
+Yang lebih penting, **siswa belum punya permukaan nilai sama sekali** sebelum
+ini: "Riwayat Ujian Saya" hanya menampilkan status sesi + "X dari Y soal
+terjawab", dan satu-satunya angka nilai di seluruh halaman siswa adalah kartu
+"Rata-rata Nilai" di dasbor. Jadi butir § 2F ini tidak bisa diselesaikan
+sebagai "menutupi angka yang sudah ada" — permukaannya harus dibuat dulu.
+
+### Keputusan produk
+
+1. **Hanya angka yang disembunyikan.** Badge status (Lulus / Remidial / Perlu
+   Dinilai Manual) tetap tampil saat guru mematikan `show_score`. Siswa berhak
+   tahu dia perlu remedial; yang ditahan guru hanyalah angka kasarnya.
+2. **Permukaannya diperluas, bukan halaman baru.** Nilai masuk ke kartu
+   "Riwayat Ujian Saya" yang sudah ada. Tidak ada route, halaman, atau item
+   sidebar baru.
+3. **Rata-rata dasbor: semua-atau-tidak-satu.** Kalau satu saja nilai yang
+   ditahan, rata-rata ikut disembunyikan. Rata-rata dengan basis parsial
+   ("dari 2 dari 3") tetap membingungkan dan bisa dipakai menebak angka yang
+   sengaja ditahan.
+4. **Rata-rata diubah dari poin mentah ke persentase.** `40/90` dan `8/10`
+   dirata-rata mentah menghasilkan angka yang tidak merepresentasikan apa pun;
+   rekap guru sudah memakai persentase, jadi dasbor disamakan.
+
+### Yang dikerjakan
+
+- **`ExamSession::scoreVisibleToStudent()`** (baru, di model) — satu-satunya
+  tempat yang memutuskan boleh atau tidaknya angka nilai sampai ke siswa. Di
+  model, bukan Blade, supaya bisa diuji tanpa HTTP dan tidak tersebar di
+  beberapa template dengan versi berbeda.
+- **`EntryController::index()`** — `with('exam:id,title')` diperluas jadi
+  `exam:id,title,show_score,passing_score` dan ditambah
+  `withCount(['answers as answers_ungraded' => whereNull('is_correct')])`.
+  Tanpa `passing_score`, `ResultStatus::fromSession()` salah baca
+  Lulus/Remidial; tanpa `answers_ungraded`, sesi beruraian yang belum dinilai
+  ikut terbaca sudah tuntas.
+- **`DashboardController::student()`** — select list ditambah `max_score`,
+  eager load `exam:id,show_score`, dan `$averageHidden` dikirim terpisah dari
+  `$averageScore` supaya view bisa membedakan "belum ada nilai" dari "nilai
+  ditahan".
+- **`exam/index.blade.php`** — baris nilai per sesi plus badge `ResultStatus`
+  dengan `data-result-status` sebagai hook test. Kalimatnya dirakit utuh di
+  PHP, bukan dipecah antarbaris di dalam markup, supaya `assertSee()` tidak
+  terpotong di antara baris.
+- **`dashboard/siswa.blade.php`** — kartu rata-rata: angka ber-satuan `%`,
+  dan tiga kondisi (ada angka / ditahan / belum ada) dibedakan lewat teks
+  penjelasan.
+
+### Dua bug yang ditemukan (bukan oleh test)
+
+1. **`exam_id` hilang dari select list ⇒ nilai tidak pernah tampil ke siswa.**
+   `DashboardController` membatasi select demi tidak membocorkan
+   `violation_count`, dan `get(['status','score','max_score'])` ikut menjatuhkan
+   `exam_id`. Karena `belongsTo` dicocokkan lewat `exam_sessions.exam_id`,
+   `with('exam:...')` tetap "berhasil" — `relationLoaded()` bernilai `true` —
+   tapi relasinya **null**, sehingga `show_score` selalu terbaca null dan
+   setiap siswa melihat "Nilai belum dipublikasikan guru". **Tanpa error dan
+   tanpa jejak apa pun**, dan gejalanya terlihat seperti fitur yang bekerja,
+   bukan seperti bug. Fix: `id` + `exam_id` ikut di-select, dengan komentar
+   yang menjelaskan jebaknya. Test
+   `test_select_terbatas_yang_lupa_show_score_tidak_melodak` mengunci tepi ini
+   sebagai perilaku yang diketahui.
+2. **`closeIdleSessions()` menutup sesi "hidup" di test.** Sesi `Ongoing`
+   tanpa `last_heartbeat_at` dianggap mati lalu ditutup jadi `AutoSubmitted` —
+   lengkap dengan auto-grading yang mengubah `score` dari null jadi angka.
+   Akibatnya test "sesi berjalan tidak menampilkan angka" justru menguji sesi
+   yang sudah dinilai. Fix di test: sesi `Ongoing` diberi `last_heartbeat_at`.
+
+### Verifikasi langsung (bukan hanya test)
+
+Login HTTP sungguhan ke `127.0.0.1:8123`, dua sesi untuk siswa yang sama:
+A `show_score=true` KKM 70 dengan 37/100, B `show_score=false` KKM 30 dengan
+80/100.
+
+| Skenario | Riwayat Ujian Saya | Dasbor |
+|---|---|---|
+| A tampil, B ditahan | A: "Nilai 37 dari 100 poin · 37,0%" + badge **Remidial** · B: "Nilai belum dipublikasikan guru" + badge **Lulus** | rata-rata **—** + "Nilai belum dipublikasikan guru"; tidak ada 37/80 yang bocor |
+| Saklar B dibuka | A: "Nilai 37 dari 100 poin · 37,0%" · B: "Nilai 80 dari 100 poin · 80,0%" | rata-rata **58,5%** = (37+80)/2 dari persentase |
+| Guru buka `/reports/{B}` dengan `show_score=false` | — | rekap tetap menampilkan **80,0% · 80 / 100** + badge Lulus |
+
+Status Lulus/Remidial terbukti tetap tampil dengan `show_score=false`, dan
+rekap guru terbukti tidak terpengaruh. Data verifikasi dan skrip sementara
+sudah dihapus; `exam_sessions` dikembalikan ke 0 baris.
+
+### Berkas
+
+`app/Models/ExamSession.php` (`scoreVisibleToStudent()`) ·
+`app/Http/Controllers/Exam/EntryController.php` ·
+`app/Http/Controllers/DashboardController.php` ·
+`app/Enums/ResultStatus.php` (dokumentasi + catatan agregat wajib) ·
+`resources/views/exam/index.blade.php` ·
+`resources/views/dashboard/siswa.blade.php` ·
+`tests/Feature/Exam/StudentScoreVisibilityTest.php` (baru, 16 test) ·
+`tests/Unit/ExamSessionScoreVisibilityTest.php` (baru, 5 test).
+
+### Masih terbuka (tidak disentuh di 3E)
+
+- **Penilaian manual uraian** — tanpa ini, paket yang berisi uraian **tidak
+  akan pernah** bisa berstatus Lulus/Remidial. Ujian demo hasil seeder punya
+  3 uraian dari 9 soal, jadi rekap demo tidak akan pernah selesai. Ini
+  kandidat sub-tahap berikutnya yang paling berdampak.
+- **Peninjauan jawaban oleh siswa setelah ujian** — belum ada; jawaban siswa
+  belum pernah ditampilkan ke pemiliknya. Di luar cakupan § 2F butir
+  "Detail Jawaban Siswa" yang memang untuk guru.
+- Kartu **"Riwayat Terakhir / Lihat detail"** di dasbor siswa tidak bisa
+  diklik (`x-stat` tidak mendukung `href`). Sekarang kartu itu agak
+  menyesatkan karena siswa akan mencari nilai di sana. Memperbaikinya berarti
+  mengubah komponen `x-stat` yang dipakai bersama — **tidak disentuh tanpa
+  keputusan eksplisit** (aturan AGENTS: jangan mengubah komponen multi-pakai).
+
+---
+
+## Perbaikan — Ekspor CSV Rekap Nilai (Selesai — 2026-10-03)
+
+> Laporan dari pengguna: kolom No/Nama/NIS/Kelas dan kolom lainnya **menyatu
+> jadi satu kolom** saat CSV dibuka di Excel.
+> ✅ **274 test / 1165 assertion hijau** (3 test CSV baru), `pint` 111 file
+> bersih. **Nol perubahan pada:** `prd.md`, `DESIGN_SYSTEM.md`, migration,
+> skema tabel, `.env`, routing/RBAC, `ReportService` apart dari `csvFor()`,
+> dan tabel HTML rekap.
+
+### Akar masalahnya delimiter, bukan quoting
+
+Sudah dibuktikan dua arah:
+
+- **Bukan bug kutip.** `fputcsv` sudah benar mengapit nilai yang memuat
+  delimiter: `2,"Budi, Santoso",VC001,X-A,...`. Gejala "satu kolom" secara
+  teknis mustahil dihasilkan oleh quoting yang salah.
+- **File ditulis dengan `;`.** Spreadsheet yang memecah baris dengan koma
+  tidak menemukan satu pun koma, jadi seluruh isi baris mendarat di kolom A.
+
+Yang membuat ini lolos: **test CSV-nya tautologis.**
+`ExamReportTest::csvBaris()` memakai `str_getcsv($row, ';')` — delimiter yang
+**sama persis dengan penulisnya**. Test itu membuktikan file konsisten dengan
+`;`, tidak pernah membuktikan aplikasi spreadsheet bisa memecah kolomnya.
+Bug seperti ini mustahil ditangkap oleh test yang mengulang asumsi penulisnya.
+
+### Yang diubah
+
+1. **Delimiter `;` → `,`** di header dan baris data `csvFor()`.
+2. **`escape: ''`** (named argument) pada kedua `fputcsv`. PHP di sini 8.5.9
+   dan `fputcsv` sudah berdeprecation: *"the $escape parameter must be provided
+   as its default value will change"*. Kosongkan escape → quoting RFC 4180
+   (`"` di dalam sel jadi `""`). Deprecation ini hilang setelah perubahan.
+3. **Docblock `csvFor()`** ditulis ulang dengan alasan delimiter, supaya tidak
+   ada yang mengembalikannya ke `;`.
+
+### Delimiter dan format angka adalah satu paket
+
+`stringify()` sudah mencetak angka dengan **titik desimal dan tanpa pemisah
+ribuan** (`number_format($v, 2, '.', '')`) sejak awal. Dua hal itu tidak bisa
+dibalik: kalau delimiternya koma, angka desimalnya harus titik. Sekarang
+keduanya sudah satu paket yang tidak boleh dipisah. Andai delimiter koma
+dipasangkan dengan angka desimal koma, angka `66.7` akan meledak jadi dua
+kolom.
+
+### Test: memutus tautologi
+
+- `csvBaris()` memakai `str_getcsv($row, ',')` **literal** — kalau delimiter di
+  service diubah lagi, test ini wajib gagal. Itu tujuannya.
+- **`test_setiap_baris_csv_memiliki_jumlah_kolom_yang_sama_dengan_header`** —
+  guardrail utama. Sengaja **tidak menyebut delimiter apa pun**, hanya
+  membandingkan jumlah kolom tiap baris dengan header. Jadi ia menangkap
+  "seluruh baris menyatu" dan tetap berguna apa pun delimiter di masa depan.
+- **`test_csv_mengapit_nilai_yang_memuat_koma`** — nama berkoma tetap satu
+  field. Bug "+1 kolom per nama berkoma" tak terlihat selama semua nama di
+  fixture polos.
+- **`test_csv_menggandakan_tanda_kutip_di_dalam_nilai`** — mengunci `escape: ''`
+  lewat pemeriksaan byte mentah (`"Siti ""S"" Rajin"`), jadi file tidak diam-diam
+  berubah bentuk saat PHP server diperbarui.
+
+**Guardrail ini diuji dengan mutasi:** delimiter dikembalikan ke `;` → **6 test
+CSV gagal** (4 failure + 2 error, error karena `$baris[0][9]` tidak ada — persis
+gejala "satu kolom"). Dikembalikan ke `,` → hijau lagi.
+
+### Verifikasi langsung (bukan hanya test)
+
+Login HTTP sungguhan ke `127.0.0.1:8124`, unduh `/reports/11/export`, lalu
+file di-parse dengan **`Microsoft.VisualBasic.FileIO.TextFieldParser`**
+(parser RFC 4180 yang benar-benar terpisah dari kode aplikasi):
+
+```
+Total baris (termasuk header): 5
+Titik koma ada di file?         False
+  14 kolom | kolom-2 = Nama Siswa
+  14 kolom | kolom-2 = Andi Prasetyo
+  14 kolom | kolom-2 = Budi, Santoso     <- berkoma, tetap satu field
+  14 kolom | kolom-2 = Citra "C" Dewi    <- berutip, tetap satu field
+  14 kolom | kolom-2 = Dewi Lestari
+```
+
+BOM tetap ada (`EF BB BF`), angka tetap titik desimal tanpa pemisah ribuan.
+Data verifikasi & skrip sementara dihapus; data ujian pengguna
+(`uts fisika`) tidak disentuh.
+
+### Bug kedua yang ditemukan di rounds ini
+
+**`test_nilai_siswa_lain_tidak_bocor` dari 3E ikut rapuh** — ia assert angka
+polos `99` tidak ada di seluruh HTML. Padahal halaman menyisipkan URL font dari
+**Vite dev server**, dan hash-nya sewaktu-waktu bisa memuat `99`
+(`.../fonts/784399051a9c4159.woff`). Test gagal karena isi URL aset, bukan
+karena nilai bocor — kelas rapuh yang sama dengan tautologi CSV di atas.
+Diperbaiki dengan mengunci **bentuk nilai** (`Nilai99dari`, `99,0%`) yang hanya
+muncul kalau nilai benar-benar bocor. Terverifikasi: suite hijau 2× berturut
+dengan Vite aktif, kondisi yang sebelumnya memicu kegagalan.
+
+### Catatan tersisa
+
+Delimiter koma adalah pilihan yang benar secara standar (`text/csv` = RFC 4180,
+dan format angka di file ini sudah dirancang untuk koma). Kalau di komputer
+tertentu file masih menyatu, penyebabnya ada di **pengaturan impor Excel**
+program itu — jalan keluarnya adalah menambahkan pilihan delimiter saat
+mengunduh. Belum dikerjakan karena koma sudah disepakati.
+
+### Berkas
+
+`app/Services/ReportService.php` (delimiter + `escape` + docblock) ·
+`tests/Feature/Exam/ExamReportTest.php` (`csvBaris()` + 3 test guardrail) ·
+`tests/Feature/Exam/StudentScoreVisibilityTest.php` (assertion rapuh).

@@ -1,0 +1,332 @@
+{{--
+  Detail Jawaban Siswa per sesi (PRD § 2F — "Detail Jawaban Siswa").
+
+  Dua keputusan tampilan yang penting:
+
+  1. Kunci jawaban ditampilkan pada LABEL YANG SAMA seperti yang dilihat
+     siswa. Posisi opsi diacak per siswa (`option_map`), jadi kunci dengan
+     label asli akan membuat guru mengira auto-grading salah padahal yang
+     berbeda cuma hurufnya. `StudentAnswer::displayKey()` yang membalik
+     petanya.
+
+  2. Teks soal dirender lewat `HtmlSanitizer::display()`, sama seperti
+     halaman Bank Soal — supaya guru melihat soal persis seperti yang
+     dia tulis. CATATAN: `exam/room.blade.php` masih memakai `{{ }}`
+     (escape) sehingga Markup kaya dari soal Bank Soal muncul apa adanya
+     di ruang ujian. Itu ketidakkonsistenan yang sudah ada sejak sub-tahap
+     2A dan SENGAJA tidak disentuh di ronde 3B — ruang ujian adalah
+     area bebas distraksi yang terkunci; menyentuhnya butuh keputusan
+     terpisah.
+
+  `answers.question` sengaja di-eager-load dengan `withTrashed()`: soal
+  bisa di-soft-delete dari Bank Soal setelah ujian berjalan, dan tanpa
+  itu baris jawaban siswa yang soalnya sudah terhapus akan kosong tanpa
+  penjelasan sama sekali.
+--}}
+
+@php
+    use App\Support\HtmlSanitizer;
+    use App\Support\Poin;
+
+    $percentage = \App\Enums\ResultStatus::percentage($session);
+    $status = \App\Enums\ResultStatus::fromSession($session);
+@endphp
+
+<x-layouts.app title="Detail Jawaban Siswa"
+               subtitle="{{ $session->user?->name ?? 'Siswa terhapus' }} — {{ $exam->title }}">
+    <div data-print="hide" class="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <x-button :href="route('reports.show', $exam)" variant="ghost">
+            <x-icon name="chevron-right" class="h-4 w-4 rotate-180" /> Kembali ke Rekap
+        </x-button>
+
+        <x-button type="button" variant="secondary" onclick="window.print()">
+            <x-icon name="pdf" /> Cetak
+        </x-button>
+    </div>
+
+    <x-card class="mb-8">
+        <div data-print="keep" class="flex flex-wrap items-center justify-between gap-4">
+            <dl class="grid flex-1 grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-3">
+                <div>
+                    <dt class="text-caption text-secondary">NIS</dt>
+                    <dd class="font-medium tabular-nums">{{ $session->user?->username ?? '-' }}</dd>
+                </div>
+                <div>
+                    <dt class="text-caption text-secondary">Kelas</dt>
+                    <dd class="font-medium">{{ $session->user?->class_name ?? '-' }}</dd>
+                </div>
+                <div>
+                    <dt class="text-caption text-secondary">Status Sesi</dt>
+                    <dd class="font-medium">{{ $session->status->label() }}</dd>
+                </div>
+                <div>
+                    <dt class="text-caption text-secondary">Mulai</dt>
+                    <dd class="font-medium">{{ $session->start_time?->format('d M Y H:i') }}</dd>
+                </div>
+                <div>
+                    <dt class="text-caption text-secondary">Waktu Kumpul</dt>
+                    <dd class="font-medium">
+                        {{ $session->submit_time?->format('d M Y H:i') ?? 'Belum mengumpulkan' }}
+                    </dd>
+                </div>
+                <div>
+                    <dt class="text-caption text-secondary">Pelanggaran</dt>
+                    <dd class="font-medium">
+                        {{ $session->violation_count }}
+                        @if ($session->violation_count >= $exam->max_violations)
+                            <span class="text-warning">(di ambang batas)</span>
+                        @endif
+                    </dd>
+                </div>
+            </dl>
+
+            <div class="text-right">
+                <p class="text-caption text-secondary">Nilai Akhir</p>
+                <p class="text-3xl font-bold tabular-nums text-primary">
+                    {{ $percentage === null ? '—' : number_format($percentage, 1, ',', '.') . '%' }}
+                </p>
+                @if ($percentage !== null)
+                    {{-- Poin tidak ditampilkan sebelum sesi dinilai: "— / — poin"
+                         hanya menambah bacaan tanpa memberi informasi apa pun,
+                         dan angka nol di sini akan terbaca sebagai nilai. --}}
+                    <p class="mt-1 text-caption tabular-nums text-secondary">
+                        {{ Poin::format($session->score) }} / {{ Poin::format($session->max_score) }} poin
+                    </p>
+                @endif
+                <div class="mt-2">
+                    <x-badge :variant="$status->badgeVariant()">{{ $status->label() }}</x-badge>
+                </div>
+            </div>
+        </div>
+    </x-card>
+
+    <div class="space-y-4">
+        @forelse ($answers as $index => $answer)
+            @php
+                $question = $answer->question;
+                $options = $answer->displayOptions();
+                $keyLabel = $answer->displayKey();
+                $picked = $answer->answer;
+                /*
+                 * Skor maksimum soal ini dari pivot `exam_questions.points`
+                 * (fallback `questions.default_points`) -- sumber yang sama
+                 * dengan `ExamSessionService::grade()` dan
+                 * `ManualGradingService::maxPoints()`. Peta `$petaPoin` diambil
+                 * SEKALI di controller supaya 9 soal uraian tidak memicu 9
+                 * query; kalau sumbernya berbeda dari perhitungan, angka di
+                 * form dan angka di rekap bisa berbeda padahal keduanya
+                 * sama-sama terlihat benar.
+                 */
+                $maksPoin = $question === null
+                    ? 0
+                    : app(\App\Services\ManualGradingService::class)
+                        ->maxPoints($session, $question, $petaPoin);
+            @endphp
+            <x-card>
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                    <p class="text-caption font-semibold uppercase tracking-wider text-secondary">
+                        Soal {{ $index + 1 }} &middot;
+                        {{ $question?->type->label() ?? 'Soal terhapus' }}
+                        @if ($answer->isGraded())
+                            &middot; {{ Poin::format($answer->score) }} poin
+                        @endif
+                    </p>
+
+                    {{-- `isGraded()`, bukan `$answer->is_correct === null`:
+                         cast boolean membuat NULL terbaca sebagai `false`,
+                         sehingga soal uraian yang belum dinilai akan tampil
+                         sebagai "Salah". Lihat StudentAnswer::isGraded(). --}}
+                    <x-badge :variant="! $answer->isGraded() ? 'neutral' : ($answer->is_correct ? 'success' : 'warning')">
+                        @if (! $answer->isGraded())
+                            Belum Dinilai
+                        @elseif ($answer->is_correct)
+                            Benar
+                        @elseif ($picked === null)
+                            Kosong
+                        @else
+                            Salah
+                        @endif
+                    </x-badge>
+                </div>
+
+                @if ($question?->imageUrl())
+                    <img src="{{ $question->imageUrl() }}" alt="Gambar soal {{ $index + 1 }}"
+                         class="mt-3 max-h-56 rounded-md border border-line">
+                @endif
+
+                <div class="mt-2 whitespace-pre-line text-sm leading-relaxed">
+                    {!! HtmlSanitizer::display($question?->text) !!}
+                </div>
+
+                @if ($question?->isMultipleChoice())
+                    <ul class="mt-4 space-y-2">
+                        @foreach ($options as $label => $text)
+                            @php
+                                $isPicked = $picked === $label;
+                                $isKey = $keyLabel === $label;
+                            @endphp
+                            <li @class([
+                                'flex items-start gap-2.5 rounded-md border px-3 py-2 text-sm',
+                                'border-success/40 bg-success/5' => $isKey,
+                                'border-brand/40 bg-brand/5' => $isPicked && ! $isKey,
+                                'border-line' => ! $isKey && ! $isPicked,
+                            ])>
+                                <span class="font-semibold tabular-nums text-secondary">{{ $label }}</span>
+                                <span class="flex-1">{!! HtmlSanitizer::display($text) !!}</span>
+                                @if ($isKey)
+                                    <x-badge variant="success" class="shrink-0">Kunci</x-badge>
+                                @endif
+                                @if ($isPicked)
+                                    <x-badge variant="info" class="shrink-0">Jawaban Siswa</x-badge>
+                                @endif
+                            </li>
+                        @endforeach
+                    </ul>
+
+                    @if ($picked === null)
+                        <p class="mt-3 text-caption text-secondary">
+                            Siswa tidak memilih jawaban pada soal ini.
+                        </p>
+                    @endif
+                @else
+                    <div class="mt-4 rounded-md border border-line bg-muted/40 px-3 py-2.5">
+                        <p class="text-caption font-medium uppercase tracking-wider text-secondary">
+                            Jawaban Siswa
+                        </p>
+                        <p class="mt-1 whitespace-pre-line text-sm">
+                            @if ($picked === null || trim($picked) === '')
+                                <span class="text-secondary">Siswa tidak menjawab soal uraian ini.</span>
+                            @else
+                                {!! HtmlSanitizer::display($picked) !!}
+                            @endif
+                        </p>
+                    </div>
+
+                    @if ($answer->trashedQuestion())
+                        {{-- Soal yang sudah di-soft-delete DIKECUALIKAN dari
+                             penilaian, dan ini bukan sekadar soal tampilan.
+
+                             `Exam::questions()` tidak memakai `withTrashed()`,
+                             jadi `max_score` sesi tidak ikut menghitung soal
+                             ini, dan `ExamSessionService::grade()` juga
+                             melewatinya. Kalau formnya tetap muncul di sini,
+                             guru bisa mengetik nilai yang masuk ke pembilang
+                             tanpa pernah masuk ke penyebut -- persentase
+                             rekap jadi tidak bisa dijelaskan siapa pun.
+
+                             Konsisten dengan auto-grading: tidak bisa dinilai,
+                             tidak masuk hitungan. Soal ini ditampilkan hanya
+                             supaya guru bisa membaca isinya. --}}
+                        <p class="mt-3 text-caption text-secondary">
+                            Soal ini sudah dihapus dari Bank Soal, jadi tidak
+                            lagi masuk hitungan nilai dan tidak bisa dinilai.
+                        </p>
+                    @elseif ($answer->isGraded())
+                        <p class="mt-3 text-caption text-secondary">
+                            Nilai soal ini
+                            <span class="font-medium text-primary">
+                                {{ Poin::format($answer->score) }} dari {{ Poin::format($maksPoin) }} poin
+                            </span>
+                            sudah tersimpan di langkah penilaian. Mengubahnya
+                            akan langsung mengubah nilai akhir pada rekap.
+                        </p>
+                    @elseif (blank($picked))
+                        <p class="mt-3 text-caption text-secondary">
+                            Soal uraian ini tidak dijawab, jadi sudah dihitung 0
+                            poin tanpa perlu dinilai manual.
+                        </p>
+                    @else
+                        {{-- Satu-satunya input adalah ANGKA. Tidak ada pilihan
+                             "Benar"/"Salah" terpisah: `is_correct` diturunkan
+                             dari `score` (lihat ManualGradingService). Dua
+                             input untuk satu fakta bisa tidak konsisten —
+                             guru bisa mencetrik Benar lalu mengetik 3 dari 10. --}}
+                        <form method="POST"
+                              action="{{ route('reports.answer.grade', ['session' => $session, 'answer' => $answer]) }}"
+                              class="mt-4 rounded-md border border-line bg-neutral p-4">
+                            @csrf
+
+                            {{-- Error HANYA untuk form ini. Tanpa `@if`, kotak
+                                 alert kosong akan muncul di setiap form
+                                 penilaian begitu satu nilai gagal, dan guru
+                                 tidak tahu yang bermasalah mana. --}}
+                            @php($kunciGalat = "answers.{$answer->id}")
+
+                            @if ($errors->has($kunciGalat))
+                                <x-alert variant="danger" class="mb-3">
+                                    {{ $errors->first($kunciGalat) }}
+                                </x-alert>
+                            @endif
+
+                            <div class="flex flex-wrap items-end gap-3">
+                                <label class="block w-40">
+                                    <span class="mb-1.5 block text-label font-medium text-secondary">
+                                        Nilai
+                                    </span>
+                                    {{-- Kunci field pakai `answers[<id>]` (bukan `score` polos) karena
+                                     satu halaman bisa memuat LEBIH DARI SATU
+                                     form penilaian. Dengan kunci polos, pesan
+                                     galat tidak bisa tahu form mana yang salah
+                                     dan `old()` akan mengisi semua form dengan
+                                     angka yang sama -- termasuk form untuk soal
+                                     yang tidak sedang dinilai.
+
+                                     Pesan galat dibaca dengan notasi TITIK
+                                     (`answers.6`) sementara nama field-nya
+                                     kurung siku (`answers[6]`): itu memang dua
+                                     bentuk berbeda pada Laravel, bukan
+                                     kekacauan. `old()` memakai titik; name
+                                     attribute memakai kurung siku. --}}
+                                    <input type="number"
+                                           name="answers[{{ $answer->id }}]"
+                                           value="{{ old("answers.{$answer->id}") }}"
+                                           min="0"
+                                           max="{{ $maksPoin }}"
+                                           step="0.5"
+                                           required
+                                           aria-describedby="skor-maks-{{ $answer->id }}"
+                                           @class([
+                                               'h-11 w-full rounded-md border bg-neutral px-3 text-sm tabular-nums transition-colors focus:border-brand',
+                                               'border-danger' => $errors->has("answers.{$answer->id}"),
+                                               'border-line' => ! $errors->has("answers.{$answer->id}"),
+                                           ])>
+                                </label>
+
+                                <x-button type="submit" variant="primary">
+                                    <x-icon name="success" /> Simpan Nilai
+                                </x-button>
+                            </div>
+
+                            <p id="skor-maks-{{ $answer->id }}" class="mt-1.5 text-caption text-secondary">
+                                Dari {{ $maksPoin }} poin
+                            </p>
+
+                            <p class="mt-3 text-caption text-secondary">
+                                Boleh nilai sebagian, misalnya 7 dari 10. Nilai
+                                di atas {{ $maksPoin }} akan ditolak — tidak
+                                dijepit, karena angka yang dijepit terlihat
+                                seperti nilai yang sah.
+                            </p>
+                        </form>
+                    @endif
+                @endif
+
+                @if ($answer->is_doubtful)
+                    <p class="mt-3 text-caption text-warning">
+                        Siswa menandai soal ini sebagai ragu saat menjawab.
+                    </p>
+                @endif
+            </x-card>
+        @empty
+            <x-card>
+                <div class="flex flex-col items-center gap-2 py-10 text-center">
+                    <x-icon name="exam" class="h-10 w-10 text-secondary/60" />
+                    <p class="font-medium">Belum ada jawaban yang tersimpan.</p>
+                    <p class="max-w-sm text-sm text-secondary">
+                        Sesi ini berakhir tanpa satu pun jawaban masuk.
+                    </p>
+                </div>
+            </x-card>
+        @endforelse
+    </div>
+</x-layouts.app>

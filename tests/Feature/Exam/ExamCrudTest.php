@@ -10,6 +10,7 @@ use App\Models\ExamSession;
 use App\Models\Question;
 use App\Models\Subject;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -246,6 +247,105 @@ final class ExamCrudTest extends TestCase
             ->assertDontSee('UJIAN-TERJADWAL');
     }
 
+    /**
+     * REGRESI — `config('app.timezone')` dulu ditulis hardcode `'UTC'`,
+     * sehingga `APP_TIMEZONE` di `.env` tidak pernah dibaca. Akibatnya
+     * `now()` berada 7 jam di belakang jam dinding yang diketik guru dari
+     * `<input type="datetime-local">`: jendela "1 jam ke depan" terbaca
+     * masih 7 jam di depan, ujian tetap "Terjadwal", dan
+     * `ExamPolicy::join()` menolak siswa.
+     *
+     * `phpunit.xml` tidak menimpa `APP_TIMEZONE`, jadi nilai di sini sama
+     * dengan yang dipakai aplikasi sungguhan -- assertion ini gagal kalau
+     * config di-hardcode lagi.
+     */
+    public function test_zona_waktu_aplikasi_mengikuti_env_bukan_hardcode(): void
+    {
+        $this->assertSame(
+            env('APP_TIMEZONE') ?: 'UTC',
+            config('app.timezone'),
+            'config/app.php harus memakai env("APP_TIMEZONE") supaya jam dinding guru dan now() satu zona.',
+        );
+
+        // Setiap jam dinding satu-menit dari "sekarang" harus dibaca sebagai
+        // waktu yang NYATA di masa depan -- bukan 7 jam (atau +/- offset lain).
+        $typed = now()->addHour()->format('Y-m-d\TH:i');
+
+        $this->assertTrue(
+            Carbon::parse($typed)->greaterThan(now()->addMinutes(55)),
+            'String jam dinding dari datetime-local dihitung di zona yang berbeda dari now().',
+        );
+    }
+
+    /**
+     * REGRESI — nilai yang diketik guru harus persis yang tampil kembali.
+     *
+     * `<input type="datetime-local">` mengirim string jam dinding tanpa zona
+     * (`2026-10-02T17:00`), lalu `Carbon::parse()` membacanya sebagai
+     * `config('app.timezone')`. Kalau zona baca dan zona tampil berbeda, guru
+     * melihat jam yang bukan miliknya di form edit.
+     */
+    public function test_jam_dinding_yang_diketik_guru_konsisten_setelah_disimpan(): void
+    {
+        $soals = $this->soalMtk(1);
+
+        // Persis format yang dikirim datetime-local. Input itu hanya punya
+        // presisi MENIT, jadi "sekarang" dipotong ke menit berjalan --
+        // `subMinute()` dipakai supaya jendela benar-benar sudah terbuka
+        // begitu disimpan (dan agar test tidak bergantung pada detik ke-0).
+        $start = now()->subMinute()->format('Y-m-d\TH:i');
+        $end = now()->addHour()->format('Y-m-d\TH:i');
+
+        $this->actingAs($this->guru)
+            ->post(route('exams.store'), $this->payload(
+                $soals->pluck('id')->all(),
+                ['start_time' => $start, 'end_time' => $end, 'duration_minutes' => 60],
+            ))
+            ->assertRedirect(route('exams.index'))
+            ->assertSessionHasNoErrors();
+
+        $exam = Exam::query()->firstOrFail();
+
+        $this->assertSame($start, $exam->start_time->format('Y-m-d\TH:i'));
+        $this->assertSame($end, $exam->end_time->format('Y-m-d\TH:i'));
+
+        // Jendela "sekarang" sampai 1 jam lagi harus langsung ongoing.
+        $this->assertSame(ExamStatus::Ongoing, $exam->effectiveStatus());
+        $this->assertTrue($exam->isOpenForStudent());
+    }
+
+    public function test_form_jadwal_menuliskan_zona_waktu_yang_dipakai(): void
+    {
+        $soals = $this->soalMtk(1);
+
+        $expected = sprintf(
+            'Semua waktu memakai zona %s (%s, UTC%s).',
+            config('app.timezone'),
+            now()->format('T'),
+            ((int) now()->offsetHours >= 0 ? '+' : '-').abs((int) now()->offsetHours),
+        );
+
+        $this->actingAs($this->guru)
+            ->get(route('exams.create'))
+            ->assertOk()
+            ->assertSee($expected);
+
+        // Cabang tampilan terkunci (ujian sudah punya sesi) juga wajib
+        // menyebut zonanya -- kalau tidak, jam yang ditampilkan tanpa
+        // keterangan akan ditafsirkan sebagai jam browser siswa.
+        $exam = Exam::factory()->create([
+            'created_by' => $this->guru->id,
+            'subject_id' => $this->mtk->id,
+        ]);
+        $exam->questions()->sync([$soals[0]->id => ['position' => 1, 'points' => 10]]);
+        ExamSession::factory()->create(['exam_id' => $exam->id, 'user_id' => $this->guru->id]);
+
+        $this->actingAs($this->guru)
+            ->get(route('exams.edit', $exam))
+            ->assertOk()
+            ->assertSee($expected);
+    }
+
     public function test_form_tambah_merender_hook_picker_soal(): void
     {
         $this->soalMtk(1);
@@ -445,5 +545,97 @@ final class ExamCrudTest extends TestCase
             ->assertSee('Paket Soal (Terkunci)', false)
             ->assertDontSee('data-question-check', false)
             ->assertSee($exam->token);
+    }
+
+    // -----------------------------------------------------------------
+    // KKM (Fase 3B) — batas 0–100 danTERKUNCI setelah ada sesi siswa
+    // -----------------------------------------------------------------
+
+    public function test_kkm_kosong_disimpan_sebagai_null_bukan_nol(): void
+    {
+        $soal = $this->soalMtk(2)->pluck('id')->all();
+
+        $response = $this->actingAs($this->guru)
+            ->post(route('exams.store'), $this->payload($soal, ['passing_score' => '']));
+
+        $response->assertSessionHasNoErrors();
+
+        $exam = Exam::query()->latest('id')->firstOrFail();
+
+        // 0% berarti "semua nilai lulus", sedangkan null berarti "belum ada
+        // ambang". Menyamakan keduanya akan membuat guru tanpa KKM melihat
+        // seluruh siswa berstatus Lulus.
+        $this->assertNull($exam->passing_score);
+    }
+
+    public function test_kkm_hanya_menerima_angka_0_sampai_100(): void
+    {
+        $soal = $this->soalMtk(2)->pluck('id')->all();
+
+        foreach ([-1, 101, 'abc'] as $nilai) {
+            $this->actingAs($this->guru)
+                ->post(route('exams.store'), $this->payload($soal, ['passing_score' => $nilai]))
+                ->assertSessionHasErrors('passing_score');
+        }
+
+        $this->assertSame(0, Exam::query()->count());
+    }
+
+    public function test_kkm_bisa_diubah_sebelum_ujian_berjalan(): void
+    {
+        $soal = $this->soalMtk(2)->pluck('id')->all();
+
+        $this->actingAs($this->guru)
+            ->post(route('exams.store'), $this->payload($soal, ['passing_score' => '70']))
+            ->assertSessionHasNoErrors();
+
+        $exam = Exam::query()->latest('id')->firstOrFail();
+        $this->assertSame('70.00', $exam->passing_score);
+
+        $this->actingAs($this->guru)
+            ->put(route('exams.update', $exam), $this->payload($soal, ['passing_score' => '85']))
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('85.00', $exam->refresh()->passing_score);
+    }
+
+    public function test_kkm_terkunci_setelah_ujian_punya_sesi(): void
+    {
+        $exam = Exam::factory()->create([
+            'created_by' => $this->guru->id,
+            'subject_id' => $this->mtk->id,
+            'title' => 'Ujian Berjalan',
+            'passing_score' => 70,
+        ]);
+
+        ExamSession::factory()->create(['exam_id' => $exam->id]);
+
+        // Menaikkan KKM setelah nilai keluar akan mengubah Lulus menjadi
+        // Remidial untuk siswa yang sudah mengikuti ujian.
+        $this->actingAs($this->guru)
+            ->put(route('exams.update', $exam), $this->payload(
+                $this->soalMtk(1)->pluck('id')->all(),
+                ['passing_score' => '95'],
+            ))
+            ->assertSessionHasErrors('passing_score');
+
+        $this->assertSame('70.00', $exam->refresh()->passing_score);
+    }
+
+    public function test_form_edit_ujian_berjalan_menampilkan_kkm_terkunci(): void
+    {
+        $exam = Exam::factory()->create([
+            'created_by' => $this->guru->id,
+            'subject_id' => $this->mtk->id,
+            'passing_score' => 70,
+        ]);
+
+        ExamSession::factory()->create(['exam_id' => $exam->id]);
+
+        $this->actingAs($this->guru)
+            ->get(route('exams.edit', $exam))
+            ->assertOk()
+            ->assertSee('KKM terkunci karena ujian sudah punya sesi siswa.')
+            ->assertDontSee('name="passing_score"', false);
     }
 }
