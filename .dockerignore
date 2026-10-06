@@ -1,0 +1,67 @@
+# ---------------------------------------------------------------------------
+# .dockerignore — menyaring konteks build image EduLock.
+# Hanya file yang benar-benar dibutuhkan runtime/build yang masuk.
+# ---------------------------------------------------------------------------
+
+# Kontrol versi
+.git
+.gitignore
+.gitattributes
+
+# Dependensi lokal (di-build ulang di dalam image)
+node_modules
+vendor
+public/build
+public/hot
+public/storage
+public/fonts-manifest.dev.json
+
+# Environment — TIDAK PERNAH boleh bocor ke image
+.env
+.env.*
+!.env.example
+.env.backup
+.env.production
+.env.dusk.*
+.dusk.local
+
+# Artifak storage runtime (entrypoint membuat ulang direktori + symlink)
+storage/logs/*
+storage/framework/cache/*
+storage/framework/sessions/*
+storage/framework/views/*
+storage/pail/*
+
+# Database lokal & test
+*.sqlite
+database/dusk
+
+# Tes & tooling (tidak diperlukan di image produksi)
+tests
+phpunit.xml
+phpunit.dusk.xml
+dusk.log
+
+# Dokumentasi proyek (bukan bagian dari image)
+prd.md
+design.md
+design.legacy.md
+DESIGN_SYSTEM.md
+tasklist.md
+skills
+docs
+README.md
+
+# IDE / OS
+.idea
+.vscode
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Barang Docker itu sendiri
+Dockerfile
+.dockerignore
+compose.yaml
+compose.override.yaml

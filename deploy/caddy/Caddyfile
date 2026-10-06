@@ -1,0 +1,26 @@
+# ---------------------------------------------------------------------------
+# deploy/caddy/Caddyfile — reverse proxy TLS ke nginx (HTTP internal).
+#
+# SITE_ADDRESS di-set lewat environment compose (var .env di VPS), misal:
+#   SITE_ADDRESS=ujian.smkn1.example.id
+# Default "localhost" cocok untuk tes lokal (Caddy pakai CA internal,
+# tidak ada request Let's Encrypt untuk localhost).
+# ---------------------------------------------------------------------------
+
+{
+	# Email untuk notifikasi sertifikat — opsional tapi disarankan:
+	# email admin@domain.example
+}
+
+{$SITE_ADDRESS:localhost} {
+	encode zstd gzip
+
+	reverse_proxy nginx:80
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+}

@@ -18,6 +18,11 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Caddy -> nginx -> php-fpm: TLS dihentikan Caddy; nginx yang menimpa
+        // X-Forwarded-Proto (= $scheme) sebelum diteruskan ke PHP, jadi aman
+        // mempercayai header proxy: request->secure()/root() memakai https
+        // dan semua URL yang digenerate konsisten dengan protokol publik.
+        $middleware->trustProxies(at: '*');
         $middleware->redirectGuestsTo(fn (Request $request) => route('login'));
         $middleware->redirectUsersTo(fn (Request $request) => route('dashboard'));
 

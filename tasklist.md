@@ -2295,6 +2295,69 @@ setiap akhir ronde verifikasi, agar ronde berikutnya mulai dari nol.
 > dimatikan dan server dinyalakan ulang, H lolos. User uji (5.005) dihapus
 > terarah dari DB setelah smoke — tidak perlu `migrate:fresh --seed`.
 
+### Catatan Teknis № 62 — Deployment Docker ke VPS: lima jebakan yang hanya muncul saat membangun image
+
+> **Konteks.** Repo tidak punya Dockerfile/`compose.yaml` sama sekali; target
+> deploy: Caddy (auto-HTTPS) → nginx (statis + FastCGI) → `php:8.5-fpm-alpine`
+> → MySQL 8.4, plus service `scheduler` untuk `exam:enforce-idle`. Perubahan
+> backend terkecil yang sah: `bootstrap/app.php` + 1 blok FastCGI di nginx
+> (lihat jebakan № 5). Lima masalah berikut baru terlihat **saat build image
+> dan smoke HTTP dijalankan** — tidak ada yang muncul dari membaca kode.
+
+> **1. Image `composer:2` tidak punya `ext-gd`.** `composer install` gagal
+> karena phpoffice/phpspreadsheet mewajibkan ext-gd. Solusi: ekstensi
+> di-compile di stage `base` (php-fpm), lalu binary composer di-`COPY --from=composer:2`
+> ke stage deps yang berbasis `base` — platform sama dengan runtime.
+
+> **2. `composer.lock` butuh PHP ≥ 8.4.1 meski `composer.json` bilang `^8.3`.**
+> `laravel/framework` v13.33.0 + symfony 8.x yang terkunci sudah di atas
+> 8.4.0 (lock dibuat di PHP 8.5 lokal). Base image yang benar:
+> `php:8.5-fpm-alpine`, bukan 8.3 — kalau tidak, `composer install` menolak
+> seluruh lock file.
+
+> **3. `docker-php-ext-install` pada ekstensi yang SUDAH ada di base = error
+> "cp: can't stat 'modules/*'"** (docker-library/php#1049). `php:8.5-fpm-alpine`
+> sudah meng-compile mbstring, fileinfo, dan Zend OPcache; memanggil
+> `docker-php-ext-install` untuk mereka gagal di `make install`. Cukup install
+> yang benar-benar belum ada: `pdo_mysql gd zip exif` (gd dikonfigurasi
+> `--with-freetype --with-jpeg`; `zip` butuh `libzip-dev`). Ekstensi DOM/XML
+> sudah bawaan PHP. `intl` sengaja dilewati (tidak diwajibkan, hemat ±40MB).
+
+> **4. `bootstrap/cache/packages.php` dari mesin dev merusak boot image.**
+> Manifest provider hasil `package:discover` di workspace lokal mereferensikan
+> paket `--dev` (laravel/dusk) yang TIDAK ada di vendor image (`--no-dev`) →
+> **setiap** `php artisan` di container mati dengan
+> `Class "Laravel\Dusk\DuskServiceProvider" not found`. Perbaikan: hapus
+> `packages.php` + `services.php` di image; Laravel meregenerasinya dari
+> `vendor/composer/installed.json` saat boot pertama. (Sekaligus alasan
+> `package:discover` di entrypoint berjalan untuk semua mode, bukan hanya
+> produksi.)
+
+> **5. URL yang digenerate tetap `http://` padahal publik HTTPS.**
+> `UrlGenerator` memakai `request->root()` (scheme request aktif), bukan
+> `APP_URL` — di belakang Caddy→nginx internal, scheme aktifnya http, jadi
+> Location/route() menghasilkan `http://localhost/...` (redirect loop 308 di
+> proxy). Fix produksi yang benar: `$middleware->trustProxies(at: '*')` di
+> `bootstrap/app.php` + nginx `fastcgi_param HTTP_X_FORWARDED_PROTO $scheme;`
+> (nginx MENIMPA header klien → aman mempercayai proxy). Efek samping yang
+> diinginkan: cookie sesi otomatis `secure; httponly; samesite=lax`.
+
+> **Verifikasi (2026-10-06).** `docker compose config` valid; image
+> `edulock-app:latest` (230MB); `docker compose up -d --build` → 5 kontainer,
+> db & nginx healthy; `/up` 200. Smoke HTTP Docker (`smoke-docker.php`,
+> salinan smoke.php dengan BASE `https://localhost` + SSL off): **29/29 PASS**
+> (A login, B unggah 5.000 → pratinjau 5000/5000/0, C paginasi 1/2/50/51,
+> E simpan 2-5001 → flash + pratinjau dibuang, D seleksi lintas halaman + 3
+> format ditolak, F baris rusak + filter/search + baris rusak ditolak server,
+> G 5.001 ditolak, H 5MB ditolak — sama persis dengan hasil server lokal).
+> Verifikasi SQL terpisah di MySQL container: 5.000 user, `COUNT(DISTINCT
+> password)=1` (hash-once), `must_change_password=5000`, email sampel benar,
+> 5 akun lintas halaman tersimpan. Scheduler: `schedule:work` + `exam:enforce-idle`
+> jalan tiap menit (530ms DONE). Headers: HSTS, nosniff, X-Frame-Options.
+> Dbseed admin manual sekali: `docker compose run --rm app php artisan db:seed --force`.
+> Menurut kebijakan repo, seed dipisah dari migrate; cleanup user uji pakai
+> `DELETE` terarah (5.005 baris), bukan `migrate:fresh --seed`.
+
 ## 1B0 - Migrasi UI ke `DESIGN_SYSTEM.md` (Sub-tahap, Selesai)
 
 > **Nol perubahan backend:** tidak ada migration, model, controller, route,
