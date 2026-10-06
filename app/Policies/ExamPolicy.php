@@ -34,7 +34,20 @@ class ExamPolicy
     }
 
     /**
-     * Siswa boleh masuk ruang ujian selama jadwalnya sedang terbuka.
+     * Siswa boleh masuk ruang ujian selama jadwalnya sedang terbuka **dan**
+     * ujian itu memang diperuntukkan untuk kelasnya.
+     *
+     * **Pemeriksaan kelas wajib ada di sini, bukan hanya di daftar ujian.**
+     * Token 6 karakter punya ruang tebakan besar dan sering ditulis di papan
+     * pengawas di depan satu ruang — jadi siswa kelas lain yang melihat token
+     * itu akan bisa masuk ke ujian yang bukan haknya tanpa perbedaan balasan
+     * apa pun. Menyembunyikan ujian dari daftar saja tidak menutup jalan itu;
+     * yang menutupnya adalah penolakan di gerbang ini.
+     *
+     * Aturannya diambil dari `Exam::isForStudent()`, yang persis sama dengan
+     * `Exam::scopeForStudent()` dipakai daftar ujian — dua-duanya satu suara,
+     * sehingga siswa tidak pernah melihat ujian yang tokennya ditolak, dan
+     * sebaliknya.
      *
      * Sisanya TIDAK diperiksa di sini karena bergantung pada state yang
      * terus berubah: apakah siswa sudah punya sesi, apakah deadline-nya
@@ -44,7 +57,9 @@ class ExamPolicy
      */
     public function join(User $user, Exam $exam): bool
     {
-        return $user->isSiswa() && $exam->isOpenForStudent();
+        return $user->isSiswa()
+            && $exam->isOpenForStudent()
+            && $exam->isForStudent($user);
     }
 
     public function update(User $user, Exam $exam): bool
@@ -55,6 +70,12 @@ class ExamPolicy
     /**
      * Ujian yang sudah punya sesi siswa tidak boleh dihapus agar
      * rekap nilai & log pelanggaran tetap konsisten.
+     *
+     * Pakai `Exam::hasSessions()`, bukan `sessions()->doesntExist()`:
+     * ability ini dipanggil dari `@can('delete', $exam)` pada SETIAP baris
+     * daftar ujian, jadi versi query langsung berarti satu query per baris.
+     * `withExists()` di `ExamController::index()` sudah menjawabnya di baris
+     * yang sama.
      */
     public function delete(User $user, Exam $exam): bool
     {
@@ -62,7 +83,7 @@ class ExamPolicy
             return false;
         }
 
-        return $exam->sessions()->doesntExist();
+        return ! $exam->hasSessions();
     }
 
     private function owns(User $user, Exam $exam): bool

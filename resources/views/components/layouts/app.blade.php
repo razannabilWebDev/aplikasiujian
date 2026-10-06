@@ -70,11 +70,12 @@
     </div>
 
     {{-- Flash message session, dibaca app.js lalu dirender sebagai toast --}}
-    @if (session('success') || session('error') || session('info'))
+    @if (session('success') || session('error') || session('warning') || session('info'))
         <script type="application/json" id="cbt-flash">
             {!! json_encode(array_filter([
                 'success' => session('success'),
                 'error' => session('error'),
+                'warning' => session('warning'),
                 'info' => session('info'),
             ]), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}
         </script>

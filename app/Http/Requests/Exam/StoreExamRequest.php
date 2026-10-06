@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Exam;
 
 use App\Models\Question;
+use App\Support\ClassLabel;
 use Carbon\Carbon;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -50,6 +51,11 @@ class StoreExamRequest extends FormRequest
             'question_ids.*' => ['integer', Rule::exists('questions', 'id')->whereNull('deleted_at')],
             'points' => ['array'],
             'points.*' => ['nullable', 'integer', 'min:1', 'max:100'],
+            // Penandaan kelas tujuan (PRD § 2D). Gabungan checkbox + teks
+            // koma digabung di ClassTagService::rawLabels().
+            'class_names' => ['nullable', 'array', 'max:20'],
+            'class_names.*' => ['string', 'max:'.ClassLabel::MAX_LENGTH],
+            'new_classes' => ['nullable', 'string', 'max:255'],
         ];
     }
 
@@ -106,6 +112,12 @@ class StoreExamRequest extends FormRequest
             'points.*.integer' => 'Poin harus berupa angka.',
             'points.*.min' => 'Poin minimal 1.',
             'points.*.max' => 'Poin maksimal 100.',
+            'class_names.array' => 'Daftar kelas tidak sah.',
+            'class_names.max' => 'Maksimal 20 kelas per ujian.',
+            'class_names.*.string' => 'Nama kelas harus berupa teks.',
+            'class_names.*.max' => 'Nama kelas maksimal '.ClassLabel::MAX_LENGTH.' karakter.',
+            'new_classes.string' => 'Daftar kelas tambahan harus berupa teks.',
+            'new_classes.max' => 'Daftar kelas tambahan terlalu panjang.',
         ];
     }
 

@@ -40,6 +40,23 @@ class UserPolicy
         return $user->isAdmin() && ! $user->is($model);
     }
 
+    /**
+     * Nonaktifkan akun (PRD § 2H). Aturannya sama dengan `delete`: admin
+     * saja, dan admin tidak boleh menonaktifkan dirinya sendiri.
+     */
+    public function deactivate(User $user, User $model): bool
+    {
+        return $user->isAdmin() && ! $user->is($model);
+    }
+
+    /**
+     * Aktifkan kembali akun. Hanya admin.
+     */
+    public function activate(User $user, User $model): bool
+    {
+        return $user->isAdmin();
+    }
+
     public function resetPassword(User $user, User $model): bool
     {
         return $user->isAdmin();

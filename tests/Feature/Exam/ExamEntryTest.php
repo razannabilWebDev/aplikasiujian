@@ -247,9 +247,17 @@ class ExamEntryTest extends TestCase
 
         $links = $this->menuLinks($halaman->getContent());
 
-        $this->assertSame(['Dasbor', 'Ujian'], array_column($links, 'label'));
+        /*
+         * Entri ketiga "Ganti Kata Sandi" (tasklist 8.6) sengaja diperhitungkan
+         * di sini, bukan disaring keluar: daftarnya memang berubah, dan test
+         * ini tetap menuntut urutan yang persis sama sehingga entri yang
+         * tiba-tiba muncul (atau hilang) tidak bisa lolos diam-diam.
+         * Yang dijaga tetap sama — label "Ujian" harus ada — terbukti dengan
+         * assertion di bawah yang tetap menolak daftar tanpa entri itu.
+         */
+        $this->assertSame(['Dasbor', 'Ujian', 'Ganti Kata Sandi'], array_column($links, 'label'));
         $this->assertSame(
-            [route('student.dashboard'), route('student.exams')],
+            [route('student.dashboard'), route('student.exams'), route('account.password.edit')],
             array_column($links, 'href'),
         );
     }
@@ -291,7 +299,11 @@ class ExamEntryTest extends TestCase
 
         $this->assertNotContains('Kelola Ujian', $labels);
         $this->assertNotContains('Bank Soal', $labels);
-        $this->assertNotContains('Rekap & Pelanggaran', $labels);
+        // Dua entri di gugus "Pengawasan" (sub-tahap 8.2). Keduanya dicek di
+        // sini karena keduanya memuat angka pelanggaran, dan angka itu
+        // tidak boleh sampai ke siswa dalam bentuk apa pun.
+        $this->assertNotContains('Rekap Nilai', $labels);
+        $this->assertNotContains('Monitoring Pelanggaran', $labels);
     }
 
     /* ---------------------------------------------------------------- */
@@ -421,11 +433,25 @@ class ExamEntryTest extends TestCase
         $this->assertStringNotContainsString('SENTINEL-KATEGORI-TIDAK-BOLEH-BOCOR', $html);
     }
 
-    public function test_ruang_ujian_menampilkan_teks_soal_ter_escape(): void
+    /**
+     * Markup berbahaya di ruang ujian harus hilang, bukan sekadar di-escape.
+     *
+     * SEBELUM Ronde A ruang ujian merender teks soal dengan `{{ }}`, jadi
+     * `<script>alert(1)</script>` tampil sebagai teks literal
+     * `&lt;script&gt;...`. Sekarang ruang ujian memakai pagar kedua
+     * `HtmlSanitizer::display()` seperti tiga situs render lain, dan
+     * sanitizer membuang blok `<script>` beserta ISINYA — jadi konten
+     * berbahaya hilang, bukan cuma tidak dieksekusi.
+     *
+     * Yang ditegakkan di sini tetap sama: tidak boleh ada markup yang bisa
+     * dieksekusi. Kontrak lengkap (termasuk markup yang diizinkan tetap
+     * ter-render) di `QuestionTextRenderContractTest`.
+     */
+    public function test_ruang_ujian_membuang_markup_berbahaya_dari_teks_soal(): void
     {
         $soalLiar = Question::factory()->create([
             'subject_id' => $this->exam->subject_id,
-            'text' => '<script>alert(1)</script>',
+            'text' => 'Soal <script>alert(1)</script> dan <b>tebal</b>',
             'options_json' => ['A' => 'x'],
             'correct_answer' => 'A',
         ]);
@@ -439,8 +465,14 @@ class ExamEntryTest extends TestCase
 
         $html = $this->ruangUjian()->getContent() ?? '';
 
-        $this->assertStringNotContainsString('<script>alert(1)</script>', $html);
-        $this->assertStringContainsString('&lt;script&gt;alert(1)&lt;/script&gt;', $html);
+        // Markup yang bisa dieksekusi tidak boleh ada. `alert(1)` adalah
+        // pembeda yang tepat: `assertDontSee('<script')` tidak bisa dipakai
+        // karena halaman memang memuat `<script type="module">` untuk Vite.
+        $this->assertStringNotContainsString('alert(1)', $html);
+        $this->assertStringNotContainsString('&lt;script&gt;', $html);
+
+        // Markup yang diizinkan tetap ter-render sebagai format, bukan tag mentah.
+        $this->assertStringContainsString('<b>tebal</b>', $html);
     }
 
     public function test_ruang_ujian_menampilkan_opsi_dalam_urutan_yang_sudah_diacak(): void

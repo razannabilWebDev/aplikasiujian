@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Konfigurasi PHPUnit khusus Dusk (item 10.6).
+
+  Dipisah dari `phpunit.xml` karena suite browser punya sifat yang berbeda:
+  ia butuh database yang bertahan antar-request browser (lihat
+  `.env.dusk.local`), butuh Chrome + ChromeDriver, dan tidak boleh ikut
+  berjalan di pipeline wajib. `phpunit.xml` tetap bersih dan cepat.
+
+  `php artisan dusk` menunjuk ke file ini otomatis.
+-->
+<phpunit backupGlobals="false"
+         beStrictAboutTestsThatDoNotTestAnything="false"
+         colors="true"
+         processIsolation="false"
+         stopOnError="false"
+         stopOnFailure="false"
+         cacheDirectory=".phpunit.cache"
+         backupStaticProperties="false">
+    <testsuites>
+        <testsuite name="Browser Test Suite">
+            <directory suffix="Test.php">./tests/Browser</directory>
+        </testsuite>
+    </testsuites>
+</phpunit>

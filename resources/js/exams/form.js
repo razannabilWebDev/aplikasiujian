@@ -4,8 +4,9 @@
  * Menangani:
  *  1. Filter soal per mata pelajaran: baris yang bukan mapel terpilih
  *     disembunyikan lalu input-nya dinonaktifkan agar tidak ikut terkirim.
- *  2. Ringkasan "N soal terpilih · total M poin" yang dihitung live.
- *  3. Saat berpindah mapel, soal tercentang dari mapel lain di-uncheck
+ *  2. Filter soal per kelas (PRD § 2D) — hanya menyaring TAMPILAN.
+ *  3. Ringkasan "N soal terpilih · total M poin" yang dihitung live.
+ *  4. Saat berpindah mapel, soal tercentang dari mapel lain di-uncheck
  *     (server menolak soal lintas mapel, jadi mencegah lebih baik daripada
  *     dibiarkan gagal di validasi).
  *
@@ -15,6 +16,7 @@
 
 function initExamForm(form) {
     const subjectSelect = form.querySelector('[data-exam-subject]');
+    const classSelect = form.querySelector('[data-question-class-filter]');
     const rows = [...form.querySelectorAll('[data-question-row]')];
     const countEl = form.querySelector('[data-selected-count]');
     const totalEl = form.querySelector('[data-selected-total]');
@@ -27,11 +29,37 @@ function initExamForm(form) {
         return Number(subjectSelect.value) || 0;
     }
 
+    function currentClass() {
+        return classSelect ? classSelect.value.trim() : '';
+    }
+
+    /*
+     * Soal tanpa penandaan kelas berlaku untuk SEMUA kelas, jadi tidak
+     * boleh ikut tersaring. Kalau tidak, guru memfilter "X-A" dan langsung
+     * kehilangan semua soal umum dari paket ujian tanpa sebab yang terlihat.
+     */
+    function rowMatchesClass(row, label) {
+        if (!label) {
+            return true;
+        }
+
+        const tags = (row.dataset.classes || '')
+            .split(',')
+            .map((value) => value.trim())
+            .filter(Boolean);
+
+        return tags.length === 0 || tags.includes(label);
+    }
+
     function refreshVisibility() {
         const subjectId = currentSubject();
+        const classLabel = currentClass();
 
         rows.forEach((row) => {
-            const show = Number(row.dataset.subject) === subjectId;
+            const show =
+                Number(row.dataset.subject) === subjectId &&
+                rowMatchesClass(row, classLabel);
+
             row.hidden = !show;
 
             // Input baris tersembunyi tidak boleh ikut ter-submit maupun
@@ -88,6 +116,19 @@ function initExamForm(form) {
         refreshVisibility();
         refreshSummary();
     });
+
+    /*
+     * Berbeda dari ganti mapel, ganti kelas TIDAK meng-uncheck pilihan.
+     * Beda kelas bukan pelanggaran — satu paket ujian memang boleh dipakai
+     * beberapa kelas — jadi centang guru harus tetap utuh saat dia berpindah
+     * bolak-balik memfilter.
+     */
+    if (classSelect) {
+        classSelect.addEventListener('change', () => {
+            refreshVisibility();
+            refreshSummary();
+        });
+    }
 
     // Satu delegasi untuk checkbox dan input poin; ringkasan cukup dihitung
     // ulang menyeluruh — jumlah barisnya kecil.

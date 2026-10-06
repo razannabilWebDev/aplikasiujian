@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Contracts\BulkUserParser;
 use App\Models\Exam;
 use App\Models\Question;
 use App\Models\Subject;
@@ -12,6 +13,9 @@ use App\Policies\ExamPolicy;
 use App\Policies\QuestionPolicy;
 use App\Policies\SubjectPolicy;
 use App\Policies\UserPolicy;
+use App\Services\CsvUserParser;
+use App\Services\MultiFormatBulkUserParser;
+use App\Services\XlsxUserParser;
 use App\Support\ViteFonts;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -24,7 +28,7 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        //
+        $this->registerImportParsers();
     }
 
     public function boot(): void
@@ -74,6 +78,47 @@ class AppServiceProvider extends ServiceProvider
         // 20 detik (3 per menit), jadi 30 per menit memberi kelonggaran 10x.
         RateLimiter::for('exam-poll', fn (Request $request): Limit => Limit::perMinute(30)
             ->by('exam-poll|'.($request->user()?->id ?? $request->ip())));
+
+        /*
+         * Form ganti kata sandi mandiri (tasklist 8.6).
+         *
+         * Validasi `current_password` sudah menahan sandi yang salah, jadi
+         * batas ini bukan untuk menghentikan orang asing — melainkan untuk
+         * membatasi seseorang yang SUDAH masuk akun dan sedang menebak-nebak
+         * sandi sendiri (mis. siswa mencoba sandi temannya di akunnya).
+         *
+         * Dihitung per pengguna, bukan per IP: satu lab komputer sekolah
+         * berbagi satu IP, dan 5 percobaan per menit per IP akan membuat
+         * sekelompok siswa yang bergantian mengganti sandi saling
+         * menjatuhkan.
+         */
+        RateLimiter::for('account-password', fn (Request $request): Limit => Limit::perMinute(10)
+            ->by('account-password|'.($request->user()?->id ?? $request->ip())));
+    }
+
+    /**
+     * Parser impor massal pengguna (tasklist 8.3).
+     *
+     * Diikat ke **interface**, bukan ke `CsvUserParser`, karena itu justru
+     * alasan interface itu ada: Tahap 2 (`.xlsx`) cukup menambah kelas dan
+     * menunjukkannya di sini — `BulkUserImportService` tidak boleh perlu
+     * diubah, dan `ImportUserParseRequest` mengambil ekstensi yang diterima
+     * dari parser yang sama.
+     *
+     * Tahap 2 sendiri **belum boleh dikerjakan** tanpa persetujuan
+     * pengecualian aturan stack: `.xlsx` butuh `maatwebsite/excel` atau
+     * `phpoffice/phpspreadsheet`, yang bukan bagian dari Laravel + MySQL +
+     * Tailwind + Vanilla JS. Catatan ini sengaja tinggal supaya tidak ada
+     * yang mengira setiap format bisa ditambah seen casually.
+     */
+    private function registerImportParsers(): void
+    {
+        $this->app->singleton(BulkUserParser::class, function (): BulkUserParser {
+            return new MultiFormatBulkUserParser([
+                app(CsvUserParser::class),
+                app(XlsxUserParser::class),
+            ]);
+        });
     }
 
     private function registerPolicies(): void

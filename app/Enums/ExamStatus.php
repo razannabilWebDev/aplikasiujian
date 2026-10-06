@@ -6,10 +6,24 @@ namespace App\Enums;
 
 /**
  * Siklus hidup ujian (PRD § 2E).
+ *
+ * TIDAK ada `Draft`. Status selalu diturunkan dari jadwal lewat
+ * `fromSchedule()`, dan tidak ada alur di aplikasi yang menetapkan draft —
+ * ujian yang baru dibuat sudah punya jadwal, dan "simpan sebagai draft"
+ * belum pernah menjadi bagian PRD.
+ *
+ * Sebelumnya `Draft` masih jadi case enum, jadi tiga hal yang tidak pernah
+ * terjadi tapi terlihat nyata: opsi filter "Draft" di daftar ujian yang
+ * selalu mengembalikan 0 baris, cabang `match` berstatus "Draft" yang tak
+ * terjangkau, dan default kolom `exams.status` di migrasi yang bernilai
+ * `'draft'` — nilai di luar enum, sehingga `Exam::status` akan melempar
+ * ValueError kalau baris seperti itu pernah lahir.
+ *
+ * Kalau nanti butuh draft sungguhan, itu FITUR baru (tombol terbitkan +
+ * jadwal opsional), bukan sekadar memunculkan kembali case enum ini.
  */
 enum ExamStatus: string
 {
-    case Draft = 'draft';
     case Scheduled = 'scheduled';
     case Ongoing = 'ongoing';
     case Finished = 'finished';
@@ -17,7 +31,6 @@ enum ExamStatus: string
     public function label(): string
     {
         return match ($this) {
-            self::Draft => 'Draft',
             self::Scheduled => 'Terjadwal',
             self::Ongoing => 'Berlangsung',
             self::Finished => 'Selesai',

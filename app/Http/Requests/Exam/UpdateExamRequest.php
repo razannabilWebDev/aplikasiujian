@@ -6,6 +6,7 @@ namespace App\Http\Requests\Exam;
 
 use App\Models\Exam;
 use App\Models\Question;
+use App\Support\ClassLabel;
 use Carbon\Carbon;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -47,6 +48,11 @@ class UpdateExamRequest extends FormRequest
             'question_ids.*' => ['integer', Rule::exists('questions', 'id')->whereNull('deleted_at')],
             'points' => ['array'],
             'points.*' => ['nullable', 'integer', 'min:1', 'max:100'],
+            // Penandaan kelas tujuan (PRD § 2D). Dikunci saat ujian sudah
+            // berjalan, sama seperti mapel & paket soal — lihat after().
+            'class_names' => ['nullable', 'array', 'max:20'],
+            'class_names.*' => ['string', 'max:'.ClassLabel::MAX_LENGTH],
+            'new_classes' => ['nullable', 'string', 'max:255'],
         ];
     }
 
@@ -82,6 +88,31 @@ class UpdateExamRequest extends FormRequest
                         $validator->errors()->add(
                             'passing_score',
                             'KKM terkunci karena ujian sudah berjalan.',
+                        );
+                    }
+
+                    /*
+                     * Kelas tujuan ikut terkunci dengan alasan yang sama
+                     * seperti mapel: menukar kelas tujuan setelah siswa
+                     * mengikuti ujian membuat rekap nilai ujian itu ikut
+                     * menyesatkan — kelas yang tercatat pada jawaban siswa
+                     * sudah terlanjur berbeda dari kelas ujian.
+                     *
+                     * Yang diperiksa hanya field yang BENAR-BENAR dikirim
+                     * dan berubah. Kalau guru tidak menyentuh apa pun, form
+                     * tetap mengirim label yang sama dan tidak ada galat —
+                     * form yang menyembunyikan input di mode terkunci tidak
+                     * boleh membuat penyimpanan biasa gagal.
+                     */
+                    $sent = ClassLabel::normalizeMany($this->classNamesSent());
+                    $current = ClassLabel::normalizeMany(
+                        $exam->classTags->pluck('class_name')->all(),
+                    );
+
+                    if ($sent !== [] && $sent !== $current) {
+                        $validator->errors()->add(
+                            'class_names',
+                            'Kelas tujuan terkunci karena ujian sudah berjalan.',
                         );
                     }
 
@@ -126,7 +157,35 @@ class UpdateExamRequest extends FormRequest
             'points.*.integer' => 'Poin harus berupa angka.',
             'points.*.min' => 'Poin minimal 1.',
             'points.*.max' => 'Poin maksimal 100.',
+            'class_names.array' => 'Daftar kelas tidak sah.',
+            'class_names.max' => 'Maksimal 20 kelas per ujian.',
+            'class_names.*.string' => 'Nama kelas harus berupa teks.',
+            'class_names.*.max' => 'Nama kelas maksimal '.ClassLabel::MAX_LENGTH.' karakter.',
+            'new_classes.string' => 'Daftar kelas tambahan harus berupa teks.',
+            'new_classes.max' => 'Daftar kelas tambahan terlalu panjang.',
         ];
+    }
+
+    /**
+     * Label kelas yang benar-benar dikirim form, sudah digabung dari
+     * checkbox (`class_names[]`) dan teks koma (`new_classes`).
+     *
+     * Sengaja memanggil `input()`, bukan `validated()`: pemeriksaan
+     * penguncian ini harus melihat apa yang benar-benar dikirim klien,
+     * termasuk nilai yang tidak lolos validasi — supaya request yang
+     * mengirim kelas baru tetap ditolak, bukan lolos diam-diam.
+     *
+     * @return array<int, string>
+     */
+    private function classNamesSent(): array
+    {
+        $checked = $this->input('class_names');
+        $typed = $this->input('new_classes');
+
+        return ClassLabel::normalizeMany(array_merge(
+            is_array($checked) ? $checked : [],
+            [is_string($typed) ? $typed : ''],
+        ));
     }
 
     private function assertEndAfterStart(Validator $validator): void

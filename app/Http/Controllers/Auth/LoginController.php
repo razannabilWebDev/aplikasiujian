@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Auth;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
+use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -29,6 +30,25 @@ class LoginController extends Controller
 
         // Cegah session fixation: id sesi di-regenerate setelah login berhasil.
         $request->session()->regenerate();
+
+        /*
+         * Akun yang sandinya ditetapkan orang lain (hasil impor massal, atau
+         * reset oleh admin) langsung diarahkan ke form ganti kata sandi.
+         *
+         * `intended` sengaja dilewati di cabang ini: memakainya akan
+         * Menghabiskan URL `intended` yang tersimpan, lalu middleware
+         * `password.changed` memantulkan siswa ke form ganti sandi — dua
+         * redirect untuk hal yang sama. Isi `intended` tetap utuh di sini,
+         * jadi siswa otomatis melanjutkan ke halaman yang tadi dituju begitu
+         * sandinya diganti.
+         */
+        $user = $request->user();
+
+        if ($user instanceof User && $user->mustChangePassword()) {
+            return redirect()
+                ->route('account.password.edit')
+                ->with('warning', 'Ganti kata sandi Anda terlebih dahulu sebelum memakai sistem.');
+        }
 
         return redirect()->intended($this->homeFor($request));
     }

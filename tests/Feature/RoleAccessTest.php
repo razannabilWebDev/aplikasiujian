@@ -54,6 +54,34 @@ class RoleAccessTest extends TestCase
         $this->actingAs($siswa)->get(route('reports.index'))->assertForbidden();
     }
 
+    public function test_guru_tidak_boleh_membuka_halaman_mata_pelajaran(): void
+    {
+        // Keputusan 8.5: halaman "Mata Pelajaran" Admin saja. Guru tetap
+        // memakai mapel lewat dropdown di Bank Soal & Kelola Ujian.
+        $this->actingAs(User::factory()->guru()->create())
+            ->get(route('subjects.index'))
+            ->assertForbidden();
+    }
+
+    public function test_admin_boleh_membuka_halaman_mata_pelajaran(): void
+    {
+        $this->actingAs(User::factory()->admin()->create())
+            ->get(route('subjects.index'))
+            ->assertOk();
+    }
+
+    public function test_mapel_terpakai_tidak_boleh_dihapus_admin_manapun(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $subject = Subject::factory()->create();
+
+        $this->assertTrue($admin->can('delete', $subject));
+
+        Question::factory()->create(['subject_id' => $subject->id]);
+
+        $this->assertFalse($admin->can('delete', $subject));
+    }
+
     public function test_siswa_tidak_boleh_membuka_halaman_kelola_pengguna(): void
     {
         $this->actingAs(User::factory()->siswa()->create())

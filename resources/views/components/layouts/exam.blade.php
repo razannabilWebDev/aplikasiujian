@@ -59,8 +59,17 @@
     </script>
 
     <div class="mx-auto flex min-h-screen w-full max-w-6xl flex-col">
-        {{-- Baris atas NAVY: identitas ujian di kiri, kontrol & timer di kanan --}}
-        <header class="bg-brand text-white">
+        {{--
+          Baris atas NAVY: identitas ujian di kiri, kontrol & timer di kanan.
+
+          `sticky top-0` WAJIB, bukan hiasan (DESIGN_SYSTEM.md § 23, Mobile:
+          "Timer must remain visible"). Satu soal uraian saja sudah bisa lebih
+          panjang dari tinggi layar ponsel, jadi tanpa ini header ikut ter-scroll
+          dan siswa kehilangan sisa waktu tepat di saat paling dibutuhkan.
+          `z-20` membuat baris ini menumpuk di atas konten, dan `flex-wrap`
+          menjaga barisnya tetap rapat pada layar 375px.
+        --}}
+        <header class="sticky top-0 z-20 bg-brand text-white">
             <div class="flex flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
                 <div class="min-w-0">
                     <h1 class="truncate text-lg font-semibold text-white">{{ $examTitle ?? 'Ujian' }}</h1>

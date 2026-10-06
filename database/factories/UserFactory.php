@@ -34,6 +34,12 @@ class UserFactory extends Factory
             'password' => static::$password ??= Hash::make('password'),
             'role' => UserRole::Siswa,
             'class_name' => null,
+            'is_active' => true,
+            // Ikut ditulis supaya model hasil factory langsung lengkap:
+            // kolom ini tidak ikut di `INSERT`, dan model yang tidak
+            // di-refresh akan membacanya sebagai `null` (lihat
+            // `User::mustChangePassword()`).
+            'must_change_password' => false,
             'remember_token' => Str::random(10),
         ];
     }
@@ -59,6 +65,32 @@ class UserFactory extends Factory
         return $this->state(fn (array $attributes) => [
             'role' => UserRole::Siswa,
             'class_name' => $className,
+        ]);
+    }
+
+    /**
+     * Akun nonaktif (PRD § 2H). Dipakai test login ditolak & laporan yang
+     * tetap menampilkan nama siswa nonaktif.
+     */
+    public function inactive(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'is_active' => false,
+        ]);
+    }
+
+    /**
+     * Akun yang kata sandinya masih ditetapkan orang lain (tasklist 8.6):
+     * hasil impor massal, akun baru buatan admin, atau hasil reset admin.
+     *
+     * Bawaan factory tetap `false` (lihat `definition()`), supaya seluruh
+     * test lama (login, ujian, Dusk) tidak berubah sama sekali. State ini
+     * hanya dipakai test yang memang menguji perilaku terkunci.
+     */
+    public function mustChangePassword(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'must_change_password' => true,
         ]);
     }
 

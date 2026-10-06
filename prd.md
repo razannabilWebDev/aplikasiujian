@@ -57,6 +57,7 @@
 **H. Akun & Hak Akses**
 *   **Autentikasi & RBAC:** Sistem login aman dengan *Role-Based Access Control* (Admin, Guru, Siswa).
 *   **Kelola Pengguna:** Dasbor admin untuk menambah, mengedit, atau me-reset kata sandi pengguna.
+*   **Ganti Kata Sandi & Pemulihan Akun:** Setiap pengguna bisa mengganti kata sandinya sendiri. Akun yang sandinya ditetapkan orang lain (hasil impor masal atau reset admin) **wajib** menggantinya sebelum halaman mana pun terbuka. Halaman "lupa kata sandi" menjelaskan jalur pemulihan resmi (wali kelas / admin) tanpa tautan email — kolom email tidak selalu terisi dan sistem tidak mengirim email.
 *   **Impor Masal:** Fitur unggah ribuan data akun siswa sekaligus menggunakan file Excel/CSV.
 
 ---

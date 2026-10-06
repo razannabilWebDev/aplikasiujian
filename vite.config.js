@@ -16,6 +16,8 @@ export default defineConfig({
                 'resources/js/questions/form.js',
                 'resources/js/questions/import.js',
                 'resources/js/exams/form.js',
+                'resources/js/users/form.js',
+                'resources/js/users/import.js',
             ],
             refresh: true,
             fonts: [

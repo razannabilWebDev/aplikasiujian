@@ -16,6 +16,20 @@
 --}}
 @php
     $user = auth()->user();
+
+    /*
+      Akun masih menunggu ganti kata sandi (tasklist 8.6). Saat `true`,
+      seluruh menu lain disembunyikan dan hanya grup AKUN yang tersisa —
+      bukan sekadar penampilan: middleware `password.changed` di
+      routes/web.php sudah menolak halaman-halaman itu, jadi menampilkan
+      tautannya hanya akan menyiapkan pengguna untuk dibalik ke form ganti
+      sandi satu per satu.
+
+      Sidebar sengaja tetap menampilkan tombol Log Out: mengunci jalan
+      keluar tidak mengamankan apa pun, hanya membuat akun yang sandinya
+      tidak diingat tidak bisa keluar dengan rapi.
+    */
+    $locked = (bool) $user?->mustChangePassword();
 @endphp
 
 <aside id="app-sidebar"
@@ -29,78 +43,131 @@
     </div>
 
     <nav class="flex-1 space-y-1 overflow-y-auto p-4 text-sm">
-        {{-- UTAMA --}}
-        @role('admin,guru')
-            <p class="mb-2 px-3 text-caption font-semibold uppercase tracking-wider text-white/40">Utama</p>
+        @unless ($locked)
+            {{-- UTAMA --}}
+            @role('admin,guru')
+                <p class="mb-2 px-3 text-caption font-semibold uppercase tracking-wider text-white/40">Utama</p>
 
-            <x-menu-link :href="route('dashboard')" :active="request()->routeIs('dashboard')">
-                <x-icon name="dashboard" /> Dasbor
-            </x-menu-link>
-        @endrole
+                <x-menu-link :href="route('dashboard')" :active="request()->routeIs('dashboard')">
+                    <x-icon name="dashboard" /> Dasbor
+                </x-menu-link>
+            @endrole
 
-        @role('siswa')
-            <p class="mb-2 px-3 text-caption font-semibold uppercase tracking-wider text-white/40">Utama</p>
+            @role('siswa')
+                <p class="mb-2 px-3 text-caption font-semibold uppercase tracking-wider text-white/40">Utama</p>
 
-            {{--
-              Pola active state harus PAS per entri, bukan wildcard luas.
-              `student.*` match ke semua route berawalan `student.` -- termasuk
-              `student.exams` -- sehingga Dasbor menyala permanen di SETIAP
-              halaman siswa.
+                {{--
+                  Pola active state harus PAS per entri, bukan wildcard luas.
+                  `student.*` match ke semua route berawalan `student.` -- termasuk
+                  `student.exams` -- sehingga Dasbor menyala permanen di SETIAP
+                  halaman siswa.
 
-              Entri Ujian memakai `student.exams*` (wildcard `Str::is`) supaya
-              route turunannya ikut tertanding bila kelak ada halaman baru di
-              bawahnya. Yang diuji baru `student.exams`; POST
-              `student.exams.start` selalu me-redirect, jadi tidak pernah
-              merender sidebar.
+                  Entri Ujian memakai `student.exams*` (wildcard `Str::is`) supaya
+                  route turunannya ikut tertanding bila kelak ada halaman baru di
+                  bawahnya. Yang diuji baru `student.exams`; POST
+                  `student.exams.start` selalu me-redirect, jadi tidak pernah
+                  merender sidebar.
 
-              Daftar menu siswa sengaja hanya 2 item: halaman siswa yang
-              benar-benar ada baru `student.dashboard` dan `student.exams`.
-              Item Nilai untuk siswa tidak dibuat sebagai halaman terpisah:
-              nilai (dan status Lulus/Remidial) muncul di baris "Riwayat
-              Ujian Saya" sesuai `exams.show_score` (sub-tahap 3E), jadi
-              halaman nilai sendiri akan mengulang isi yang sama. Item
-              Laporan Pelanggaran untuk pengawas masih `coming-soon` (3C).
-            --}}
-            <x-menu-link :href="route('student.dashboard')" :active="request()->routeIs('student.dashboard')">
-                <x-icon name="dashboard" /> Dasbor
-            </x-menu-link>
+                  Daftar menu siswa sengaja hanya 2 item: halaman siswa yang
+                  benar-benar ada baru `student.dashboard` dan `student.exams`.
+                  Item Nilai untuk siswa tidak dibuat sebagai halaman terpisah:
+                  nilai (dan status Lulus/Remidial) muncul di baris "Riwayat
+                  Ujian Saya" sesuai `exams.show_score` (sub-tahap 3E), jadi
+                  halaman nilai sendiri akan mengulang isi yang sama. Laporan
+                  Pelanggaran juga tidak pernah muncul di sini: angka pelanggaran
+                  tidak boleh sampai ke siswa dalam bentuk apa pun
+                  (DESIGN_SYSTEM.md Catatan Teknis № 25).
+                --}}
+                <x-menu-link :href="route('student.dashboard')" :active="request()->routeIs('student.dashboard')">
+                    <x-icon name="dashboard" /> Dasbor
+                </x-menu-link>
 
-            <x-menu-link :href="route('student.exams')" :active="request()->routeIs('student.exams*')">
-                <x-icon name="exam" /> Ujian
-            </x-menu-link>
-        @endrole
+                <x-menu-link :href="route('student.exams')" :active="request()->routeIs('student.exams*')">
+                    <x-icon name="exam" /> Ujian
+                </x-menu-link>
+            @endrole
 
-        {{-- MANAJEMEN --}}
-        @role('admin,guru')
-            <p class="mb-2 mt-6 px-3 text-caption font-semibold uppercase tracking-wider text-white/40">Manajemen</p>
+            {{-- MANAJEMEN
+                 "Mata Pelajaran" TIDAK ada di blok ini: halamannya Admin saja
+                 (keputusan 8.5), jadi guru tidak boleh melihat entri yang akan
+                 membawanya ke 403. Guru tetap punya Bank Soal & Kelola Ujian,
+                 dan mapel tersedia di sana sebagai dropdown. --}}
+            @role('admin,guru')
+                <p class="mb-2 mt-6 px-3 text-caption font-semibold uppercase tracking-wider text-white/40">Manajemen</p>
 
-            <x-menu-link :href="route('subjects.index')" :active="request()->routeIs('subjects.*')">
-                <x-icon name="subject" /> Mata Pelajaran
-            </x-menu-link>
+                <x-menu-link :href="route('questions.index')" :active="request()->routeIs('questions.*')">
+                    <x-icon name="question" /> Bank Soal
+                </x-menu-link>
 
-            <x-menu-link :href="route('questions.index')" :active="request()->routeIs('questions.*')">
-                <x-icon name="question" /> Bank Soal
-            </x-menu-link>
+                <x-menu-link :href="route('exams.index')" :active="request()->routeIs('exams.*')">
+                    <x-icon name="exam" /> Kelola Ujian
+                </x-menu-link>
+            @endrole
 
-            <x-menu-link :href="route('exams.index')" :active="request()->routeIs('exams.*')">
-                <x-icon name="exam" /> Kelola Ujian
-            </x-menu-link>
-        @endrole
+            {{-- Admin saja. Urutan mengikuti hierarki modul: referensi data
+                 (mata pelajaran) dulu, baru akun. --}}
+            @role('admin')
+                <x-menu-link :href="route('subjects.index')" :active="request()->routeIs('subjects.*')">
+                    <x-icon name="subject" /> Mata Pelajaran
+                </x-menu-link>
 
-        @role('admin')
-            <x-menu-link :href="route('users.index')" :active="request()->routeIs('users.*')">
-                <x-icon name="users" /> Kelola Pengguna
-            </x-menu-link>
-        @endrole
+                <x-menu-link :href="route('users.index')" :active="request()->routeIs('users.index') || request()->routeIs('users.create') || request()->routeIs('users.edit') || request()->routeIs('users.password.*')">
+                    <x-icon name="users" /> Kelola Pengguna
+                </x-menu-link>
 
-        {{-- PENGAWASAN --}}
-        @role('admin,guru')
-            <p class="mb-2 mt-6 px-3 text-caption font-semibold uppercase tracking-wider text-white/40">Pengawasan</p>
+                {{-- Impor massal (tasklist 8.3). Active state PAS, bukan wildcard
+                     `users.*`: kalau ikut wildcard, entri ini ikut menyala di
+                     halaman pratinjau impor — dan dua entri menyala bersamaan
+                     persis seperti yang dikoreksi di blok PENGAWASAN. --}}
+                <x-menu-link :href="route('users.import')" :active="request()->routeIs('users.import*')">
+                    <x-icon name="upload" /> Impor Massal
+                </x-menu-link>
+            @endrole
 
-            <x-menu-link :href="route('reports.index')" :active="request()->routeIs('reports.*')">
-                <x-icon name="report" /> Rekap &amp; Pelanggaran
-            </x-menu-link>
-        @endrole
+            {{-- PENGAWASAN
+                 Dua entri, bukan satu. Label lama "Rekap & Pelanggaran"
+                 menggabungkan dua halaman yang isinya tidak sama, dan wildcard
+                 `reports.*` membuat KEDUA entri menyala di semua halaman laporan.
+
+                 Pola active state di sini sengaja PAS per entri (balok nama
+                 route, bukan wildcard), lesson yang sama dengan menu siswa.
+                 `reports.index` mencakup drilldown rekap, ekspor, dan penilaian
+                 manual karena semuanya satu halaman: halaman nilai. --}}
+            @role('admin,guru')
+                <p class="mb-2 mt-6 px-3 text-caption font-semibold uppercase tracking-wider text-white/40">Pengawasan</p>
+
+                <x-menu-link :href="route('reports.index')"
+                             :active="request()->routeIs('reports.index', 'reports.show', 'reports.export', 'reports.session', 'reports.answer.grade')">
+                    <x-icon name="report" /> Rekap Nilai
+                </x-menu-link>
+
+                <x-menu-link :href="route('reports.violations')"
+                             :active="request()->routeIs('reports.violations')">
+                    <x-icon name="monitoring" /> Monitoring Pelanggaran
+                </x-menu-link>
+            @endrole
+        @endunless
+
+        {{--
+          AKUN — grup yang selalu tampil, untuk SEMUA peran (tasklist 8.6).
+
+          Menempatkannya di sini, bukan di bagian bawah bersama identitas
+          pengguna, karena desain § 4 mengelompokkan menu berdasarkan hierarki
+          dan "Ganti Kata Sandi" adalah halaman, bukan aksi. Dengan begitu
+          akun yang sedang terkunci pun tetap menemukan grup ini — persis
+          grup yang tersisa ketika seluruh entri lain disembunyikan.
+
+          Identitas pengguna di `partials/topbar.blade.php` juga menunjuk ke
+          halaman yang sama, supaya ada dua pintu masuk yang tidak saling
+          bergantung (topbar hilang di bawah `sm`, sidebar hilang saat drawer
+          tertutup).
+        --}}
+        <p class="mb-2 mt-6 px-3 text-caption font-semibold uppercase tracking-wider text-white/40">Akun</p>
+
+        <x-menu-link :href="route('account.password.edit')"
+                     :active="request()->routeIs('account.password.*')">
+            <x-icon name="lock" /> Ganti Kata Sandi
+        </x-menu-link>
     </nav>
 
     {{-- Identitas pengguna + keluar (DESIGN_SYSTEM.md § 4) --}}

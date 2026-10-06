@@ -4,6 +4,7 @@
     'error' => null,
     'hint' => null,
     'inputClass' => null,
+    'value' => null,
 ])
 
 {{--
@@ -29,6 +30,13 @@
       `old()` ditangani terpisah supaya error tidak muncul sebagai teks mentah
       di dalam atribut (XSS).
 
+      `old()` tetap menang kalau ada: form yang me-redirect (create, update,
+      import) harus selalu menampilkan isian terakhir siswa, bukan nilai
+      bawaan pemanggil. Prop `value` hanya untuk form yang TIDAK me-redirect --
+      terutama form filter GET, yang isiannya hanya hidup di query string.
+      Tanpa prop itu, combo filter harus menulis gaya input mentah sendiri dan
+      berakhir dengan dua atribut `value` yang saling bertabrakan.
+
       `class` milik pemakai jatuh ke <div> pembungkus, bukan ke <input> --
       kalau tidak, class itu akan menimpa gaya dasar input. Butuh gaya
       tambahan pada elemen inputnya? Pakai prop `inputClass`.
@@ -40,7 +48,7 @@
     <div class="relative">
         <input
             name="{{ $name }}"
-            value="{{ old($name) }}"
+            value="{{ $value ?? old($name) }}"
             @class([
                 'h-11 w-full rounded-md border bg-neutral px-3 text-sm transition-colors',
                 'focus:border-brand',

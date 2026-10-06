@@ -8,7 +8,9 @@ use App\Http\Requests\Question\StoreQuestionRequest;
 use App\Http\Requests\Question\UpdateQuestionRequest;
 use App\Models\Question;
 use App\Models\Subject;
+use App\Services\ClassTagService;
 use App\Services\QuestionBankService;
+use App\Support\ClassLabel;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -19,10 +21,13 @@ use Illuminate\View\View;
  */
 class QuestionController extends Controller
 {
-    public function __construct(private readonly QuestionBankService $questions) {}
+    public function __construct(
+        private readonly QuestionBankService $questions,
+        private readonly ClassTagService $classTags,
+    ) {}
 
     /**
-     * Daftar soal + filter (kata kunci, mata pelajaran, kategori).
+     * Daftar soal + filter (kata kunci, mata pelajaran, kategori, kelas).
      */
     public function index(Request $request): View
     {
@@ -34,6 +39,9 @@ class QuestionController extends Controller
 
         $questions = Question::query()
             ->with('subject')
+            // Badge kelas dirender per baris. Tanpa eager load, 15 baris
+            // pada satu halaman berarti 15 query tambahan.
+            ->with('classTags')
             ->when(
                 $user->isGuru(),
                 fn ($query) => $query->where('created_by', $user->id),
@@ -45,6 +53,10 @@ class QuestionController extends Controller
             ->when(
                 $request->filled('category'),
                 fn ($query) => $query->where('category', (string) $request->query('category')),
+            )
+            ->when(
+                $request->filled('class'),
+                fn ($query) => $this->classTags->filterQuestions($query, $request->query('class')),
             )
             ->search((string) $request->query('q'))
             ->orderByDesc('id')
@@ -63,7 +75,12 @@ class QuestionController extends Controller
             ->orderBy('category')
             ->pluck('category');
 
-        return view('questions.index', compact('questions', 'subjects', 'categories'));
+        return view('questions.index', [
+            'questions' => $questions,
+            'subjects' => $subjects,
+            'categories' => $categories,
+            'classLabels' => $this->classTags->knownLabels(),
+        ]);
     }
 
     /**
@@ -144,6 +161,16 @@ class QuestionController extends Controller
         return view('questions.form', [
             'question' => $question,
             'subjects' => Subject::query()->orderBy('name')->get(),
+            // Daftar label yang sudah dikenal. Label milik soal yang sedang
+            // diedit ikut dimasukkan supaya kelas yang hanya dipakai satu
+            // soal itu tetap bisa dibatalkan centangnya.
+            'classLabels' => ClassLabel::merge(
+                $this->classTags->knownLabels(),
+                $question?->classTags->pluck('class_name')->all() ?? [],
+            ),
+            'selectedClasses' => $question === null
+                ? []
+                : $this->classTags->labelsOf($question->load('classTags')),
         ]);
     }
 }

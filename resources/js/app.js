@@ -41,6 +41,8 @@ function renderFlashMessages() {
             Toast.success(message);
         } else if (key === 'error') {
             Toast.danger(message);
+        } else if (key === 'warning') {
+            Toast.warning(message);
         } else {
             Toast.info(message);
         }

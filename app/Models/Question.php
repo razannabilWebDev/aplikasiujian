@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 #[Fillable([
@@ -64,6 +65,22 @@ class Question extends Model
     public function subject(): BelongsTo
     {
         return $this->belongsTo(Subject::class);
+    }
+
+    /**
+     * Kelas yang ditagih pada soal ini (PRD § 2D).
+     *
+     * Nol baris = berlaku untuk semua kelas. Eager load dengan
+     * `with('classTags')` — daftar Bank Soal menampilkan badge kelas per
+     * soal, jadi tanpa eager load tiap baris akan menambah satu query.
+     *
+     * @see QuestionClass untuk alasan pakai pivot model, bukan belongsToMany.
+     *
+     * @return HasMany<QuestionClass, $this>
+     */
+    public function classTags(): HasMany
+    {
+        return $this->hasMany(QuestionClass::class, 'question_id', 'id');
     }
 
     public function creator(): BelongsTo

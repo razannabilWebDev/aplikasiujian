@@ -22,8 +22,15 @@
     </div>
 
     <div class="flex items-center gap-2">
-        {{-- Identitas pengguna (DESIGN_SYSTEM.md § 4 — topbar): nama + peran. --}}
-        <div class="hidden items-center gap-2.5 rounded-md px-2 py-1 sm:flex">
+        {{-- Identitas pengguna (DESIGN_SYSTEM.md § 4 — topbar): nama + peran.
+             Menjadi tautan ke form ganti kata sandi sejak 8.6 — satu pintu
+             masuk kedua yang tidak bergantung pada sidebar (sidebar hilang
+             saat drawer tertutup, topbar hilang di bawah `sm`). Di ponsel
+             seluruh blok ini tersembunyi, jadi grup AKUN di sidebar yang
+             tetap menjadi satu-satunya jalan di sana. --}}
+        <a href="{{ route('account.password.edit') }}"
+           class="hidden items-center gap-2.5 rounded-md px-2 py-1 transition-colors hover:bg-muted sm:flex"
+           title="Ganti kata sandi">
             <span class="flex h-8 w-8 items-center justify-center rounded-md bg-brand/10 text-sm font-bold text-brand-ink">
                 {{ mb_strtoupper(mb_substr($user?->name ?? '?', 0, 1)) }}
             </span>
@@ -31,7 +38,7 @@
                 <p class="text-sm font-semibold">{{ $user?->name }}</p>
                 <p class="text-caption text-secondary">{{ $user?->class_name ?: $user?->role->label() }}</p>
             </div>
-        </div>
+        </a>
         {{-- Toggle tema gelap (DESIGN_SYSTEM.md § 24; perilaku dari
              resources/js/theme.js, token dark di resources/css/app.css) --}}
         <button type="button"

@@ -81,4 +81,34 @@ enum ViolationType: string
     {
         return array_column(self::cases(), 'value');
     }
+
+    /**
+     * Nilai `violation_type` yang menambah `exam_sessions.violation_count`.
+     *
+     * DITURUNKAN dari `cases()` + `countsTowardLimit()`, bukan ditulis ulang
+     * sebagai daftar konstanta. Tanpa penurunan itu, ada dua daftar yang
+     * bisa menyimpang diam-diam: satu di service yang menaikkan
+     * `violation_count` (`ExamSessionService::logViolation()` memakai
+     * `countsTowardLimit()` per kasus) dan satu lagi di laporan. Kalau
+     * keduanya menyimpang, gejalanya bukan error -- hanya angka meleset
+     * di halaman laporan, dan tidak ada test yang gagal.
+     *
+     * Daftar ini dipakai laporan pelanggaran (Fase 3) untuk menghitung
+     * ulang dari tabel `violations`, bukan mempercayai kolom
+     * `exam_sessions.violation_count`.
+     *
+     * @return array<int, string>
+     */
+    public static function countedValues(): array
+    {
+        $values = [];
+
+        foreach (self::cases() as $case) {
+            if ($case->countsTowardLimit()) {
+                $values[] = $case->value;
+            }
+        }
+
+        return $values;
+    }
 }

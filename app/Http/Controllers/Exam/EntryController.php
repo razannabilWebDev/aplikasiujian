@@ -53,6 +53,7 @@ class EntryController extends Controller
          */
         $exams = Exam::query()
             ->openForStudent()
+            ->forStudent($student)
             ->with('subject:id,name')
             ->withCount([
                 'questions',

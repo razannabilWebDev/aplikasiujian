@@ -179,7 +179,13 @@
                             </label>
                         </header>
 
-                        <p class="whitespace-pre-line text-[1.05em] leading-relaxed">{{ $question?->text }}</p>
+                        {{-- Teks soal dirender lewat pagar kedua
+                             `HtmlSanitizer::display()`, bukan `{{ }}`. Tanpa
+                             ini siswa melihat tag mentah (`&lt;b&gt;`) untuk
+                             setiap soal berformat dari editor Bank Soal atau
+                             import Word. Matcher dengan lima situs render
+                             lain: `QuestionTextRenderContractTest`. --}}
+                        <div class="whitespace-pre-line text-[1.05em] leading-relaxed">{!! \App\Support\HtmlSanitizer::display($question?->text) !!}</div>
 
                         @if ($question?->imageUrl())
                             <img src="{{ $question->imageUrl() }}"
@@ -237,8 +243,18 @@
              kontrol jawaban: isinya hanya membuka soal, jadi tidak ada
              jalur kedua yang bisa menyalin jawaban tanpa lewat blok soal. --}}
         @if ($total > 0)
-            <aside class="rounded-lg border border-line bg-neutral p-4 shadow-sm
-                          lg:sticky lg:top-6 lg:mt-0 mt-6">
+            {{--
+              `lg:sticky` JAUH dari atas layar, bukan `lg:top-6` seperti
+              sebelumnya. Header ruang ujian sekarang `sticky top-0`
+              (DESIGN_SYSTEM.md § 23 Mobile: "Timer must remain visible"),
+              jadi offset ini harus cukup besar untuk tidak tertutup
+              "Daftar Nomor Soal" oleh header NAVY yang opaque.
+              `top-28` (112px) lebih besar dari tinggi header mana pun yang
+              terjadi pada layar besar; pada layar kecil aturan ini tidak
+              berlaku karena kolomnya sudah runtuh jadi satu kolom.
+            --}}
+            <aside class="mt-6 rounded-lg border border-line bg-neutral p-4 shadow-sm
+                          lg:sticky lg:top-28 lg:mt-0">
                 <h2 class="text-sm font-semibold">Daftar Nomor Soal</h2>
 
                 <div class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Navigasi nomor soal">

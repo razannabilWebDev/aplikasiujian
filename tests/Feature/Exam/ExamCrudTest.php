@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Exam;
 
 use App\Enums\ExamStatus;
+use App\Enums\SessionStatus;
 use App\Models\Exam;
 use App\Models\ExamSession;
 use App\Models\Question;
@@ -13,6 +14,7 @@ use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
@@ -218,6 +220,142 @@ final class ExamCrudTest extends TestCase
         $this->assertSame($milikSaya->id, Exam::query()
             ->where('created_by', $this->guru->id)
             ->value('id'));
+    }
+
+    /**
+     * REGRESI N+1 (Ronde A, item A2).
+     *
+     * `@can('delete', $exam)` dipanggil sekali per baris tabel.Ddulu
+     * `ExamPolicy::delete()` memakai `$exam->sessions()->doesntExist()`,
+     * jadi setiap baris menembak satu query `exists` ke `exam_sessions`:
+     * 15 baris = 15 query. `ExamController::index()` sekarang memakai
+     * `withExists(['sessions as has_sessions'])`, jadi jawabannya sudah ada
+     * di baris yang sama sebagai subselect di SQL.
+     *
+     * Yang dihitung HANYA query ke `exam_sessions`. Menghitung seluruh query
+     * akan gagal karena alasan yang salah (mis. `DB::listen` ikut menangkap
+     * query `information_schema` saat `RefreshDatabase`).
+     */
+    public function test_daftar_ujian_tidak_menembak_satu_query_sesi_per_baris(): void
+    {
+        Exam::factory()->count(15)->create([
+            'created_by' => $this->guru->id,
+            'subject_id' => $this->mtk->id,
+        ]);
+
+        $count = 0;
+
+        DB::listen(static function ($event) use (&$count): void {
+            if (str_contains($event->sql, 'exam_sessions')) {
+                $count++;
+            }
+        });
+
+        $this->actingAs($this->guru)->get(route('exams.index'))->assertOk();
+
+        // `withCount('sessions')` + `withExists('sessions')`: dua subselect
+        // di SQL yang sama, nol query terpisah. Tanpa perbaikan ini nilainya
+        // 15 (satu per baris).
+        $this->assertLessThanOrEqual(
+            2,
+            $count,
+            "Daftar ujian menembak {$count} query ke exam_sessions. "
+            .'`ExamPolicy::delete()` kemungkinan kembali memakai relasi '
+            .'`sessions()` alih-alih `Exam::hasSessions()`.'
+        );
+    }
+
+    /**
+     * `Exam::hasSessions()` harusnya memakai atribut `has_sessions` kalau
+     * ada, dan jatuh ke query kalau tidak. Jalur kedua dipakai halaman form
+     * ujian yang memeriksa satu model saja.
+     */
+    public function test_has_sessions_menghormati_atribut_dan_jalur_query(): void
+    {
+        $tanpaSesi = Exam::factory()->create([
+            'created_by' => $this->guru->id,
+            'subject_id' => $this->mtk->id,
+        ]);
+
+        $denganSesi = Exam::factory()->create([
+            'created_by' => $this->guru->id,
+            'subject_id' => $this->mtk->id,
+        ]);
+
+        ExamSession::query()->create([
+            'exam_id' => $denganSesi->id,
+            'user_id' => User::factory()->siswa()->create()->id,
+            'status' => SessionStatus::Ongoing,
+            'start_time' => now(),
+            'deadline' => now()->addHour(),
+        ]);
+
+        // Jalur atribut: diisi seperti hasil `withExists()`. `setAttribute()`
+        // dipakai, bukan mass assignment, karena `has_sessions` tidak ada di
+        // `$fillable` — dan memang seharusnya tidak, itu bukan kolom tabel.
+        $count = 0;
+        DB::listen(static function ($event) use (&$count): void {
+            if (str_contains($event->sql, 'exam_sessions')) {
+                $count++;
+            }
+        });
+
+        $pakaiAtributFalse = new Exam;
+        $pakaiAtributFalse->setAttribute('has_sessions', 0);
+        $this->assertFalse($pakaiAtributFalse->hasSessions());
+
+        $pakaiAtributTrue = new Exam;
+        $pakaiAtributTrue->setAttribute('has_sessions', 1);
+        $this->assertTrue($pakaiAtributTrue->hasSessions());
+
+        $this->assertSame(
+            0,
+            $count,
+            'Jalur atribut `has_sessions` harus menjawab tanpa query sama sekali.'
+        );
+
+        // Jalur query: atribut tidak ada sama sekali.
+        $this->assertFalse($tanpaSesi->hasSessions());
+        $this->assertTrue($denganSesi->hasSessions());
+    }
+
+    /**
+     * REGRESI (Ronde A, item A4).
+     *
+     * Opsi filter "Draft" pernah ada di daftar ujian, padahal
+     * `ExamStatus::fromSchedule()` tidak pernah mengembalikan draft dan
+     * tidak ada alur yang mengesetnya — jadi filter itu selalu mengembalikan
+     * 0 baris._UI menawarkan sesuatu yang mustahil terjadi_, dan itu lebih
+     * buruk daripada tidak menawarkan apa-apa.
+     *
+     * Case enum `Draft` juga dihapus, jadi `?status=draft` kini jatuh ke
+     * `default => $query` (tidak difilter) alih-alih-error.
+     */
+    public function test_daftar_ujian_tidak_menawarkan_status_yang_mustahil_terjadi(): void
+    {
+        Exam::factory()->create([
+            'created_by' => $this->guru->id,
+            'subject_id' => $this->mtk->id,
+            'title' => 'UJIAN-TETAP-TAMPIL',
+            'start_time' => now()->subHour(),
+            'end_time' => now()->addHour(),
+            'status' => ExamStatus::Ongoing,
+        ]);
+
+        $response = $this->actingAs($this->guru)->get(route('exams.index'));
+
+        $response->assertOk()
+            // Opsi "Draft" tidak boleh lagi dirender.
+            ->assertDontSee('value="draft"', false)
+            // Teks "Draft" tidak boleh muncul di tabel atau badge.
+            ->assertDontSee('>Draft<', false);
+
+        // `?status=draft` yang diketik manual tidak boleh error, dan tidak
+        // boleh menyaring apa pun (tidak ada status itu).
+        $this->actingAs($this->guru)
+            ->get(route('exams.index', ['status' => 'draft']))
+            ->assertOk()
+            ->assertSee('UJIAN-TETAP-TAMPIL');
     }
 
     public function test_filter_status_berdasarkan_jadwal(): void

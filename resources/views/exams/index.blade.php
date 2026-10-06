@@ -7,7 +7,6 @@
         ExamStatus::Scheduled->value => 'Terjadwal',
         ExamStatus::Ongoing->value => 'Berlangsung',
         ExamStatus::Finished->value => 'Selesai',
-        ExamStatus::Draft->value => 'Draft',
     ];
 @endphp
 
@@ -22,10 +21,10 @@
         </x-button>
     </div>
 
-    {{-- Filter: status efektif + mata pelajaran (nilai dipertahankan lewat
-         flash() di controller + helper old()). --}}
+    {{-- Filter: status efektif + mata pelajaran + kelas tujuan (nilai
+         dipertahankan lewat flash() di controller + helper old()). --}}
     <form method="GET" action="{{ route('exams.index') }}" class="mb-6">
-        <div class="grid gap-3 rounded-lg border border-line bg-neutral p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-[200px_220px_auto]">
+        <div class="grid gap-3 rounded-lg border border-line bg-neutral p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-[180px_200px_180px_auto]">
             <div>
                 <x-label name="status">Status</x-label>
                 <select name="status" id="status"
@@ -52,11 +51,24 @@
                 </select>
             </div>
 
+            <div>
+                <x-label name="class">Kelas</x-label>
+                <select name="class" id="class"
+                        class="h-11 w-full rounded-md border border-line bg-neutral px-3 text-sm focus:border-brand">
+                    <option value="">Semua kelas</option>
+                    @foreach ($classLabels as $label)
+                        <option value="{{ $label }}" @selected(old('class') === $label)>
+                            {{ $label }}
+                        </option>
+                    @endforeach
+                </select>
+            </div>
+
             <div class="flex items-end gap-2">
                 <x-button type="submit" variant="secondary">
                     <x-icon name="filter" /> Filter
                 </x-button>
-                @if (old('status') || old('subject'))
+                @if (old('status') || old('subject') || old('class'))
                     <x-button :href="route('exams.index')" variant="ghost">Reset</x-button>
                 @endif
             </div>
@@ -83,6 +95,7 @@
                             <th class="py-3 pr-4 font-semibold">Durasi</th>
                             <th class="py-3 pr-4 font-semibold">Token</th>
                             <th class="py-3 pr-4 font-semibold">Soal</th>
+                            <th class="py-3 pr-4 font-semibold">Kelas</th>
                             <th class="py-3 pr-4 font-semibold">Status</th>
                             <th class="py-3 pr-6 text-right font-semibold">Aksi</th>
                         </tr>
@@ -97,7 +110,6 @@
                                     ExamStatus::Ongoing => ['success', 'Berlangsung'],
                                     ExamStatus::Scheduled => ['info', 'Terjadwal'],
                                     ExamStatus::Finished => ['neutral', 'Selesai'],
-                                    ExamStatus::Draft => ['neutral', 'Draft'],
                                 };
                             @endphp
                             <tr class="align-top transition-colors hover:bg-muted/40">
@@ -121,6 +133,9 @@
                                     </code>
                                 </td>
                                 <td class="py-3 pr-4 text-secondary">{{ $exam->questions_count }}</td>
+                                <td class="py-3 pr-4">
+                                    <x-class-tags :labels="$exam->classTags->pluck('class_name')->all()" />
+                                </td>
                                 <td class="py-3 pr-4">
                                     <x-badge :variant="$badge[0]">
                                         <x-icon name="clock" class="h-3.5 w-3.5" /> {{ $badge[1] }}

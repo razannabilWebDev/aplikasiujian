@@ -17,6 +17,8 @@ use Illuminate\Support\Facades\Storage;
  */
 final class QuestionBankService
 {
+    public function __construct(private readonly ClassTagService $classTags) {}
+
     /**
      * Buat butir soal baru, termasuk menyimpan gambar dan merapikan HTML.
      *
@@ -24,12 +26,15 @@ final class QuestionBankService
      */
     public function create(array $validated, int $creatorId, ?UploadedFile $image = null): Question
     {
-        return Question::query()->create([
+        $question = Question::query()->create([
             'subject_id' => (int) $validated['subject_id'],
             'created_by' => $creatorId,
             'type' => (string) $validated['type'],
             'text' => HtmlSanitizer::sanitize((string) $validated['text']),
-            'category' => $validated['category'] !== null && $validated['category'] !== ''
+            // `?? null` wajib: aturan `nullable` membuat kunci ini HILANG dari
+            // `validated()` kalau tidak dikirim sama sekali (bukan bernilai
+            // null), jadi akses tanpa penjaga = "Undefined array key" = 500.
+            'category' => ($validated['category'] ?? null) !== null && $validated['category'] !== ''
                 ? (string) $validated['category']
                 : null,
             'default_points' => (int) $validated['default_points'],
@@ -37,6 +42,13 @@ final class QuestionBankService
             'options_json' => $this->optionsPayload($validated),
             'correct_answer' => $this->correctAnswer($validated),
         ]);
+
+        $this->classTags->syncQuestionClasses(
+            $question,
+            $this->classTags->rawLabels($validated),
+        );
+
+        return $question;
     }
 
     /**
@@ -55,7 +67,9 @@ final class QuestionBankService
             'subject_id' => (int) $validated['subject_id'],
             'type' => (string) $validated['type'],
             'text' => HtmlSanitizer::sanitize((string) $validated['text']),
-            'category' => $validated['category'] !== null && $validated['category'] !== ''
+            // Sama seperti di create(): kunci `category` bisa saja tidak ada
+            // di dalam `validated()` meski aturannya `nullable`.
+            'category' => ($validated['category'] ?? null) !== null && $validated['category'] !== ''
                 ? (string) $validated['category']
                 : null,
             'default_points' => (int) $validated['default_points'],
@@ -65,6 +79,11 @@ final class QuestionBankService
             'options_json' => $this->optionsPayload($validated),
             'correct_answer' => $this->correctAnswer($validated),
         ]);
+
+        $this->classTags->syncQuestionClasses(
+            $question,
+            $this->classTags->rawLabels($validated),
+        );
 
         return $question;
     }

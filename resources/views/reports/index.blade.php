@@ -8,6 +8,18 @@
 
 <x-layouts.app title="Rekap Nilai"
                subtitle="Pilih ujian untuk melihat nilai, rincian jawaban, dan mengekspor data.">
+    {{-- Pintasan ke laporan pelanggaran. Dua halaman ini dijaga sebagai entri
+         menu terpisah di sidebar (DESIGN_SYSTEM.md § 6: "Nilai" dan
+         "Monitoring"), jadi daftar ini tetap hanya soal nilai. --}}
+    <div data-print="hide" class="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <p class="text-sm text-secondary">
+            {{ $exams->count() }} ujian punya sesi siswa.
+        </p>
+        <x-button :href="route('reports.violations')" variant="secondary">
+            <x-icon name="monitoring" /> Laporan Pelanggaran
+        </x-button>
+    </div>
+
     @if ($exams->isEmpty())
         <x-card>
             <div class="flex flex-col items-center gap-2 py-10 text-center">

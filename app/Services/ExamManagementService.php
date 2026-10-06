@@ -15,10 +15,13 @@ use Carbon\Carbon;
  * Yang hidup di sini:
  *  - pembuatan ujian + token PIN 6 karakter unik,
  *  - sinkronisasi pivot `exam_questions` (position + points),
- *  - kunci jadwal/mapel/paket soal saat ujian sudah punya sesi siswa.
+ *  - penandaan kelas tujuan (`exam_classes`, PRD § 2D),
+ *  - kunci jadwal/mapel/paket soal/kelas saat ujian sudah punya sesi siswa.
  */
 final class ExamManagementService
 {
+    public function __construct(private readonly ClassTagService $classTags) {}
+
     /**
      * Buat ujian baru beserta paket soalnya.
      *
@@ -43,12 +46,15 @@ final class ExamManagementService
             'random_options' => $this->checkbox($validated['random_options'] ?? false),
             'show_score' => $this->checkbox($validated['show_score'] ?? true),
             'passing_score' => $this->optionalNumber($validated['passing_score'] ?? null),
-            // Status diturunkan dari jadwal agar `scopeVisible`, filter daftar,
-            // dan ekspektasi siswa selalu satu suara (PRD § 2E).
+            // Status diturunkan dari jadwal, bukan disimpan permanen,
+            // supaya `effectiveStatus()`, filter daftar, dan ekspektasi
+            // siswa selalu satu suara (PRD § 2E). Bandingkan
+            // `ExamStatus::fromSchedule()`.
             'status' => ExamStatus::fromSchedule($start, $end),
         ]);
 
         $this->syncQuestions($exam, $validated);
+        $this->syncClasses($exam, $validated);
 
         return $exam;
     }
@@ -102,9 +108,27 @@ final class ExamManagementService
 
         if (! $locked) {
             $this->syncQuestions($exam, $validated);
+            // Kelas tujuan ikut terkunci: menukarnya setelah siswa mengikuti
+            // ujian membuat rekap nilai ujian itu menyesatkan.
+            $this->syncClasses($exam, $validated);
         }
 
         return $exam->refresh();
+    }
+
+    /**
+     * Sinkronkan penandaan kelas tujuan ujian (PRD § 2D).
+     *
+     * Nol label = berlaku untuk semua kelas.
+     *
+     * @param  array<string, mixed>  $validated
+     */
+    private function syncClasses(Exam $exam, array $validated): void
+    {
+        $this->classTags->syncExamClasses(
+            $exam,
+            $this->classTags->rawLabels($validated),
+        );
     }
 
     /**

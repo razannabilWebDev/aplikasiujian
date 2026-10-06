@@ -8,15 +8,18 @@
     "require": {
         "php": "^8.3",
         "ext-dom": "*",
+        "ext-gd": "*",
         "ext-mbstring": "*",
         "ext-xml": "*",
         "ext-zip": "*",
         "laravel/framework": "^13.17",
         "laravel/tinker": "^3.0",
+        "phpoffice/phpspreadsheet": "^5.10",
         "phpoffice/phpword": "^1.1"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",
+        "laravel/dusk": "^8.7",
         "laravel/pail": "^1.2.5",
         "laravel/pao": "^1.0.6",
         "laravel/pint": "^1.27",

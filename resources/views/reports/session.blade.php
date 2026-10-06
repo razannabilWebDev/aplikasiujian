@@ -11,12 +11,9 @@
 
   2. Teks soal dirender lewat `HtmlSanitizer::display()`, sama seperti
      halaman Bank Soal — supaya guru melihat soal persis seperti yang
-     dia tulis. CATATAN: `exam/room.blade.php` masih memakai `{{ }}`
-     (escape) sehingga Markup kaya dari soal Bank Soal muncul apa adanya
-     di ruang ujian. Itu ketidakkonsistenan yang sudah ada sejak sub-tahap
-     2A dan SENGAJA tidak disentuh di ronde 3B — ruang ujian adalah
-     area bebas distraksi yang terkunci; menyentuhnya butuh keputusan
-     terpisah.
+     dia tulis. Ruang ujian juga sudah memakai `display()` sejak sub-tahap
+     A1 (Ronde A); CATATAN KOLOM INI pernah menyatakan sebaliknya karena
+     ketidakkonsistenan itu masih ada saat dokumen ini ditulis.
 
   `answers.question` sengaja di-eager-load dengan `withTrashed()`: soal
   bisa di-soft-delete dari Bank Soal setelah ujian berjalan, dan tanpa
@@ -30,6 +27,17 @@
 
     $percentage = \App\Enums\ResultStatus::percentage($session);
     $status = \App\Enums\ResultStatus::fromSession($session);
+
+    /*
+     * Angka pelanggaran dihitung dari tabel `violations`, bukan dari kolom
+     * `exam_sessions.violation_count`, supaya PERSIS sama dengan yang
+     * tampil di `/reports/violations`. Alasannya ada di
+     * `ViolationReportService`; singkatnya counter bisa meleset kalau dua
+     * request mencatat pelanggaran bersamaan, log tidak bisa.
+     */
+    $dihitung = (int) $session->getAttribute('violations_counted');
+    $diblokir = (int) $session->getAttribute('violations_logged') - $dihitung;
+    $diAmbangBatas = $dihitung >= $exam->max_violations;
 @endphp
 
 <x-layouts.app title="Detail Jawaban Siswa"
@@ -72,9 +80,19 @@
                 <div>
                     <dt class="text-caption text-secondary">Pelanggaran</dt>
                     <dd class="font-medium">
-                        {{ $session->violation_count }}
-                        @if ($session->violation_count >= $exam->max_violations)
-                            <span class="text-warning">(di ambang batas)</span>
+                        <span class="tabular-nums">{{ $dihitung }}</span> dihitung
+                        @if ($diblokir > 0)
+                            <span class="block text-caption tabular-nums text-secondary">
+                                + {{ $diblokir }} diblokir saja
+                            </span>
+                        @endif
+                        @if ($diAmbangBatas)
+                            {{-- `max_violations` sudah bukan pemicu auto-submit
+                                 sejak 1B2; di sini murni ambang tanda bagi
+                                 pengawas. --}}
+                            <span class="block text-caption text-warning">
+                                Di ambang batas ({{ $exam->max_violations }})
+                            </span>
                         @endif
                     </dd>
                 </div>
@@ -98,6 +116,56 @@
                 </div>
             </div>
         </div>
+    </x-card>
+
+    {{-- Log historis per sesi (PRD § 2G). Ditaruh di atas daftar jawaban
+         karena inilah yang dicari pengawas ketika membuka halaman ini: bukan
+         skor, tapi kronologi kejadian. --}}
+    <x-card class="mb-8">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+                <h2 class="text-base font-semibold">Riwayat Pelanggaran</h2>
+                <p class="mt-0.5 text-caption text-secondary">
+                    {{ $violations->count() }} kejadian tercatat, dari jam
+                    server. {{ $dihitung }} dihitung sebagai pelanggaran,
+                    {{ $diblokir }} hanya diblokir di layar siswa.
+                </p>
+            </div>
+
+            <x-button :href="route('reports.violations', array_filter(['exam' => $exam->id]))"
+                      variant="ghost" class="shrink-0">
+                <x-icon name="monitoring" /> Laporan Pelanggaran
+            </x-button>
+        </div>
+
+        @if ($violations->isEmpty())
+            <p class="mt-4 rounded-md border border-line bg-muted/40 px-3 py-4 text-center text-sm text-secondary">
+                Sesi ini bersih: tidak ada satu pun kejadian yang tercatat.
+            </p>
+        @else
+            <ol class="mt-4 divide-y divide-line">
+                @foreach ($violations as $v)
+                    <li class="flex flex-wrap items-start justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                        data-session-violation data-violation-type="{{ $v->violation_type->value }}">
+                        <div class="min-w-0">
+                            <p class="font-medium">
+                                {{ $v->violation_type->label() }}
+                                <span class="font-normal tabular-nums text-secondary">
+                                    {{ $v->occurred_at->format('d M Y H:i:s') }}
+                                </span>
+                            </p>
+                            @if (filled($v->description))
+                                <p class="mt-0.5 text-caption text-secondary">{{ $v->description }}</p>
+                            @endif
+                        </div>
+                        <x-badge :variant="$v->violation_type->countsTowardLimit() ? 'danger' : 'neutral'"
+                                 class="shrink-0">
+                            {{ $v->violation_type->countsTowardLimit() ? 'Dihitung' : 'Diblokir saja' }}
+                        </x-badge>
+                    </li>
+                @endforeach
+            </ol>
+        @endif
     </x-card>
 
     <div class="space-y-4">

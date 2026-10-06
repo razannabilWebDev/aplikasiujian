@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Auth;
 
+use App\Models\User;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
@@ -66,6 +67,28 @@ class LoginRequest extends FormRequest
 
             throw ValidationException::withMessages([
                 'username' => 'NIS/NIP atau kata sandi tidak cocok dengan data kami.',
+            ]);
+        }
+
+        /*
+         * Akun nonaktif (PRD § 2H). Ditolak SETELAH kredensial terbukti benar
+         * dan sesi login dicabut kembali: `attempt()` sudah menulis sesi, jadi
+         * `Auth::logout()` wajib dipanggil sebelum melempar error.
+         *
+         * Pesannya sengaja berbeda dari "kata sandi salah" supaya pengguna
+         * yang dinonaktifkan tahu harus menghubungi administrator, bukan
+         * mengira lupa sandi. Trade-off ini diterima karena NIS/NIP bukan
+         * rahasia — daftar siswa memang dibagikan ke kelas.
+         */
+        $user = Auth::user();
+
+        if ($user instanceof User && ! $user->isActive()) {
+            Auth::guard('web')->logout();
+
+            RateLimiter::hit($this->throttleKey(), self::DECAY_SECONDS);
+
+            throw ValidationException::withMessages([
+                'username' => 'Akun ini dinonaktifkan. Hubungi administrator.',
             ]);
         }
 

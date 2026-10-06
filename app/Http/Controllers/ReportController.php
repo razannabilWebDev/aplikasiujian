@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Enums\ViolationType;
 use App\Http\Requests\Report\GradeEssayRequest;
+use App\Http\Requests\Report\ViolationReportRequest;
 use App\Models\Exam;
 use App\Models\ExamSession;
 use App\Models\StudentAnswer;
 use App\Services\ManualGradingService;
 use App\Services\ReportService;
+use App\Services\ViolationReportService;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -32,6 +35,7 @@ class ReportController extends Controller
     public function __construct(
         private readonly ReportService $reports,
         private readonly ManualGradingService $grading,
+        private readonly ViolationReportService $violations,
     ) {}
 
     /**
@@ -59,6 +63,42 @@ class ReportController extends Controller
             'averages' => $this->reports->averagePercentages(
                 $exams->map(fn (Exam $exam): int => (int) $exam->getKey())->all(),
             ),
+        ]);
+    }
+
+    /**
+     * Laporan Pelanggaran (PRD § 2G, Fase 3 -- item 8.2).
+     *
+     * Tiga bagian PRD dijawab di sini: kartu ringkasan + rincian per jenis
+     * ("visualisasi"), daftar sesi yang bermasalah ("daftar indisipliner"),
+     * dan riwayat kejadian per waktu ("log historis").
+     *
+     * Otorisasi mislead level "boleh/tidak" ada di middleware
+     * `role:admin,guru` yang melingkupi grup rute laporan; pembatasan
+     * covariate per guru ditangani service lewat `$viewer`.
+     */
+    public function violations(ViolationReportRequest $request): View
+    {
+        $viewer = $request->user();
+        $examId = $request->examId();
+        $search = $request->search();
+
+        $sessions = $this->violations->sessions($viewer, $examId, $search);
+        $breakdown = $this->violations->breakdown($viewer, $examId, $search);
+
+        return view('reports.violations', [
+            'rows' => $this->violations->rows($sessions),
+            'stats' => $this->violations->statistics($sessions, $breakdown),
+            'breakdown' => $breakdown,
+            // `type` sengaja TIDAK ikut menyaring kartu dan daftar
+            // indisipliner -- hanya log historis. Alasannya di
+            // `ViolationReportService::breakdown()`.
+            'log' => $this->violations->log($viewer, $examId, $search, $request->type()),
+            'exams' => $this->violations->filterableExams($viewer),
+            'dropped' => $request->droppedFilters(),
+            'examId' => $examId,
+            'type' => $request->type(),
+            'search' => $search,
         ]);
     }
 
@@ -115,16 +155,28 @@ class ReportController extends Controller
          * Tanpa withCount di sini, atributnya null dan status sesi selalu
          * jatuh ke Lulus/Remidial/Tanpa KKM — padahal sesi dengan soal
          * uraian yang belum dinilai seharusnya tampil "Perlu Dinilai Manual".
+         *
+         * Ketiga agregat `violations_*` ditambahkan di sini supaya blok
+         * "Pelanggaran" di drilldown memakai angka yang PERSIS sama dengan
+         * kartu ringkasan di `/reports/violations`. Semuanya dihitung dari
+         * tabel `violations`, bukan dari kolom `violation_count` -- lihat
+         * alasan panjangnya di `ViolationReportService`.
          */
         $session->loadCount([
             'answers as answers_total',
             'answers as answers_ungraded' => fn (Builder $query): Builder => $query->whereNull('is_correct'),
+            'violations as violations_logged',
+            'violations as violations_counted' => fn (Builder $query): Builder => $query->whereIn('violation_type', ViolationType::countedValues()),
         ]);
 
         return view('reports.session', [
             'session' => $session,
             'exam' => $session->exam,
             'answers' => $session->answers->sortBy('position')->values(),
+            // Log historis (PRD § 2G). Dimuat di sini, bukan di Blade, supaya
+            // satu sesi dengan ratusan catatan tidak memicu query per baris
+            // di dalam `@foreach`. Urutannya ditanggun Blade lewat `sortBy`.
+            'violations' => $session->violations()->orderByDesc('occurred_at')->orderByDesc('id')->get(),
             'petaPoin' => $petaPoin,
         ]);
     }

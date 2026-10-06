@@ -136,4 +136,48 @@ class EnumTest extends TestCase
         $this->assertSame(count($expected), count(array_unique($nilai)));
         $this->assertEqualsCanonicalizing($expected, $nilai);
     }
+
+    /**
+     * `countedValues()` harus persis sama dengan himpunan kasus yang
+     * `countsTowardLimit()` bilang true.
+     *
+     * Fungsi ini ada karena laporan pelanggaran (Fase 3) menghitung ulang
+     * jumlah dari tabel `violations`, sedangkan `logViolation()` menaikkan
+     * kolom `violation_count`. Dua penghitung itu hidup di dua file berbeda,
+     * jadi satu-satunya pengaman adalah menyatakan daftar ini dari enum,
+     * lalu mengujinya di sini: kalau ada jenis yang bobotnya berubah, test
+     * ini gagal di halaman yang sama dengan perubahan bobotnya.
+     */
+    public function test_counted_values_sejalan_dengan_counts_toward_limit(): void
+    {
+        $dariEnum = [];
+
+        foreach (ViolationType::cases() as $case) {
+            if ($case->countsTowardLimit()) {
+                $dariEnum[] = $case->value;
+            }
+        }
+
+        $this->assertSame($dariEnum, ViolationType::countedValues());
+
+        // Daftar yang diharapkan ditulis tangan, bukan dihitung ulang dari
+        // enum -- kalau dihitung ulang dari enum lagi, test ini hanya menguji
+        // bahwa `countedValues()` memanggil `countsTowardLimit()`.
+        $this->assertSame(
+            ['tab_switch', 'fullscreen_exit', 'devtools', 'window_blur'],
+            ViolationType::countedValues(),
+        );
+
+        // Dipakai sebagai `whereIn`, jadi harus urut dan bebas duplikat.
+        $this->assertSame(
+            ViolationType::countedValues(),
+            array_values(array_unique(ViolationType::countedValues())),
+        );
+
+        // Tidak boleh ada nilai yang tidak dikenal sebagai kasus enum --
+        // kalau iya, `whereIn` akan diam-diam mengembalikan nol baris.
+        foreach (ViolationType::countedValues() as $value) {
+            $this->assertContains($value, ViolationType::values());
+        }
+    }
 }

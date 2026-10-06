@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Exam;
 
 use App\Enums\ResultStatus;
+use App\Enums\ViolationType;
 use App\Models\Exam;
 use App\Models\ExamQuestion;
 use App\Models\ExamSession;
@@ -259,9 +260,12 @@ class ExamReportTest extends TestCase
          * ke elemen "Nilai Akhir" supaya benar-benar menguji isi sel
          * itu, dan tidak lagi bergantung pada header.
          */
-        $this->assertMatchesRegularExpression(
-            '/Nilai Akhir<\/p>\s*<p[^>]*>\s*\u{2014}\s*<\/p>/',
-            $html,
+        $cocok = preg_match('/Nilai Akhir<\/p>\s*<p[^>]*>(.*?)<\/p>/s', $html, $m);
+
+        $this->assertSame(1, $cocok, 'Blok "Nilai Akhir" tidak ditemukan di halaman drilldown.');
+        $this->assertSame(
+            "\u{2014}", // em dash
+            trim($m[1]),
             'Nilai Akhir untuk sesi yang belum dinilai harus placeholder em dash, bukan angka.'
         );
     }
@@ -1045,9 +1049,10 @@ class ExamReportTest extends TestCase
      * Render `reports.session` dengan error bag yang ditentukan pemanggil.
      *
      * ⚠️ Konteks di sini sengaja MIRROR `ReportController::showSession()`,
-     * termasuk `loadCount` agregat `answers_ungraded`. Kalau controller-nya
-     * berubah, helper ini harus ikut berubah juga -- kalau tidak, test bisa
-     * lulus padahal halamannya sudah rusak.
+     * termasuk seluruh `loadCount` agregat `answers_ungraded` dan
+     * `violations_*`, plus daftar `violations`. Kalau controller-nya berubah,
+     * helper ini harus ikut berubah juga -- kalau tidak, test bisa lulus
+     * padahal halamannya sudah rusak.
      */
     private function renderDrilldown(ExamSession $sesi, ViewErrorBag $tas): string
     {
@@ -1058,12 +1063,15 @@ class ExamReportTest extends TestCase
         $sesi->loadCount([
             'answers as answers_total',
             'answers as answers_ungraded' => fn (Builder $query) => $query->whereNull('is_correct'),
+            'violations as violations_logged',
+            'violations as violations_counted' => fn (Builder $query) => $query->whereIn('violation_type', ViolationType::countedValues()),
         ]);
 
         return (string) view('reports.session', [
             'session' => $sesi,
             'exam' => $sesi->exam,
             'answers' => $sesi->answers->sortBy('position')->values(),
+            'violations' => $sesi->violations()->orderByDesc('occurred_at')->orderByDesc('id')->get(),
             'petaPoin' => app(ManualGradingService::class)->pointsMap($sesi),
         ])->with('errors', $tas)->render();
     }

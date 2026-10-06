@@ -60,11 +60,12 @@
         {{-- Area form. DESIGN_SYSTEM.md § 5: form tetap terpusat di area putihnya. --}}
         <div class="flex items-center justify-center px-6 py-12 sm:px-12">
             <div class="w-full max-w-md">
-                @if (session('success') || session('error') || session('info'))
+                @if (session('success') || session('error') || session('warning') || session('info'))
                     <script type="application/json" id="cbt-flash">
                         {!! json_encode(array_filter([
                             'success' => session('success'),
                             'error' => session('error'),
+                            'warning' => session('warning'),
                             'info' => session('info'),
                         ]), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}
                     </script>

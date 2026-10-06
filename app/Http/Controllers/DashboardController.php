@@ -9,6 +9,9 @@ use App\Enums\SessionStatus;
 use App\Enums\UserRole;
 use App\Models\Exam;
 use App\Models\ExamSession;
+use App\Models\Subject;
+use App\Models\User;
+use App\Models\Violation;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -22,7 +25,15 @@ class DashboardController extends Controller
         $user = $request->user();
 
         if ($user->role === UserRole::Admin) {
-            return view('dashboard.admin');
+            return view('dashboard.admin', [
+                'userCount' => User::query()->count(),
+                'subjectCount' => Subject::query()->count(),
+                'ongoingExamCount' => Exam::query()
+                    ->where('start_time', '<=', now())
+                    ->where('end_time', '>=', now())
+                    ->count(),
+                'violationCount' => Violation::query()->count(),
+            ]);
         }
 
         return view('dashboard.guru', [
@@ -58,8 +69,17 @@ class DashboardController extends Controller
     {
         $student = $request->user();
 
+        /*
+         * `forStudent()` WAJIB ikut di sini, bukan hanya di daftar ujian.
+         * Kartu "Ujian Tersedia" memakai angka yang sama dengan yang dilihat
+         * siswa di `Exam\EntryController`. Kalau hanya daftar yang difilter,
+         * dasbor menampilkan angka yang lebih besar dari jumlah ujian yang
+         * benar-benar bisa dibuka — dan siswa yang teliti tidak pernah
+         * menemukan di mana angka itu salah.
+         */
         $openExams = Exam::query()
             ->openForStudent()
+            ->forStudent($student)
             ->count();
 
         /*

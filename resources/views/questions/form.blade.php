@@ -76,6 +76,13 @@
                             </div>
                         </div>
 
+                        {{-- Penandaan kelas (PRD § 2D). Nol kelas = berlaku
+                             untuk semua kelas, jadi field ini tidak wajib. --}}
+                        <div>
+                            <x-class-picker :labels="$classLabels"
+                                            :selected="$selectedClasses" />
+                        </div>
+
                         {{-- Editor rich-text (toolbar di-render oleh JS). Tanpa JS,
                              textarea di bawah tetap bisa diisi manual. --}}
                         <div>

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Question;
 
 use App\Enums\QuestionType;
+use App\Support\ClassLabel;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -47,6 +48,19 @@ class StoreQuestionRequest extends FormRequest
             'category' => ['nullable', 'string', 'max:80'],
             'default_points' => ['required', 'integer', 'min:1', 'max:100'],
             'image' => ['nullable', 'image', 'max:2048'],
+            /*
+             * Penandaan kelas (PRD § 2D). Dua sumber input digabung di
+             * ClassTagService::rawLabels(): `class_names[]` dari checkbox,
+             * `new_classes` dari teks yang dipisah koma.
+             *
+             * Batas panjang label diambil dari ClassLabel::MAX_LENGTH yang
+             * sama dengan kolom `users.class_name` — bukan angka bulat
+             * yang ditulis ulang di sini, supaya tidak bisa meleset dari
+             * skema.
+             */
+            'class_names' => ['nullable', 'array', 'max:20'],
+            'class_names.*' => ['string', 'max:'.ClassLabel::MAX_LENGTH],
+            'new_classes' => ['nullable', 'string', 'max:255'],
         ];
 
         if ($this->isMultipleChoice()) {
@@ -111,6 +125,12 @@ class StoreQuestionRequest extends FormRequest
             'default_points.max' => 'Poin maksimal 100.',
             'image.image' => 'Berkas harus berupa gambar (JPG/PNG/WebP).',
             'image.max' => 'Ukuran gambar maksimal 2 MB.',
+            'class_names.array' => 'Daftar kelas tidak sah.',
+            'class_names.max' => 'Maksimal 20 kelas per soal.',
+            'class_names.*.string' => 'Nama kelas harus berupa teks.',
+            'class_names.*.max' => 'Nama kelas maksimal '.ClassLabel::MAX_LENGTH.' karakter.',
+            'new_classes.string' => 'Daftar kelas tambahan harus berupa teks.',
+            'new_classes.max' => 'Daftar kelas tambahan terlalu panjang.',
             'options.required' => 'Opsi jawaban wajib diisi.',
             'options.min' => 'Minimal 2 opsi jawaban.',
             'options.max' => 'Maksimal 5 opsi jawaban.',

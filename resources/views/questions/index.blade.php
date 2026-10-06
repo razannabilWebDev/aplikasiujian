@@ -18,10 +18,10 @@
         </div>
     </div>
 
-    {{-- Filter: kata kunci + mata pelajaran + kategori (nilai dipertahankan
-         lewat flash() di controller + helper old()). --}}
+    {{-- Filter: kata kunci + mata pelajaran + kategori + kelas (nilai
+         dipertahankan lewat flash() di controller + helper old()). --}}
     <form method="GET" action="{{ route('questions.index') }}" class="mb-6">
-        <div class="grid gap-3 rounded-lg border border-line bg-neutral p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-[1fr_200px_200px_auto]">
+        <div class="grid gap-3 rounded-lg border border-line bg-neutral p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-[1fr_170px_170px_170px_auto]">
             <x-input name="q" label="Cari soal" placeholder="Kata kunci teks soal…"
                      input-class="pl-9">
                 <x-slot name="trailing">
@@ -57,11 +57,24 @@
                 </select>
             </div>
 
+            <div>
+                <x-label name="class">Kelas</x-label>
+                <select name="class" id="class"
+                        class="h-11 w-full rounded-md border border-line bg-neutral px-3 text-sm focus:border-brand">
+                    <option value="">Semua kelas</option>
+                    @foreach ($classLabels as $label)
+                        <option value="{{ $label }}" @selected(old('class') === $label)>
+                            {{ $label }}
+                        </option>
+                    @endforeach
+                </select>
+            </div>
+
             <div class="flex items-end gap-2">
                 <x-button type="submit" variant="secondary">
                     <x-icon name="filter" /> Filter
                 </x-button>
-                @if (old('q') || old('subject') || old('category'))
+                @if (old('q') || old('subject') || old('category') || old('class'))
                     <x-button :href="route('questions.index')" variant="ghost">Reset</x-button>
                 @endif
             </div>
@@ -86,6 +99,7 @@
                             <th class="py-3 pl-6 pr-4 font-semibold">Soal</th>
                             <th class="py-3 pr-4 font-semibold">Mapel</th>
                             <th class="py-3 pr-4 font-semibold">Kategori</th>
+                            <th class="py-3 pr-4 font-semibold">Kelas</th>
                             <th class="py-3 pr-4 font-semibold">Jenis</th>
                             <th class="py-3 pr-4 font-semibold">Poin</th>
                             <th class="py-3 pr-6 text-right font-semibold">Aksi</th>
@@ -96,14 +110,22 @@
                             <tr class="align-top transition-colors hover:bg-muted/40">
                                 <td class="py-3 pl-6 pr-4">
                                     {{-- Data sudah disanitasi saat simpan; display() =
-                                         pagar kedua untuk data lama. --}}
-                                    <p class="line-clamp-2 max-w-md leading-relaxed">
+                                         pagar kedua untuk data lama. Pembungkus
+                                     harus `<div>`, bukan `<p>`: sanitizer mengizinkan
+                                     tag `<p>` dan peramban menutup `<p>` luar saat
+                                     bertemu `<p>` dalam, sehingga `line-clamp-2` di
+                                     sini ikut mati. Dikunci
+                                     `QuestionTextRenderContractTest`. --}}
+                                    <div class="line-clamp-2 max-w-md leading-relaxed">
                                         {!! \App\Support\HtmlSanitizer::display($question->text) !!}
-                                    </p>
+                                    </div>
                                 </td>
                                 <td class="py-3 pr-4 text-secondary">{{ $question->subject?->name }}</td>
                                 <td class="py-3 pr-4 text-secondary">
                                     {{ $question->category ?: '—' }}
+                                </td>
+                                <td class="py-3 pr-4">
+                                    <x-class-tags :labels="$question->classTags->pluck('class_name')->all()" />
                                 </td>
                                 <td class="py-3 pr-4">
                                     @if ($question->isMultipleChoice())

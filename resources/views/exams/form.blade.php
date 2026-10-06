@@ -100,6 +100,15 @@
                                 <p class="mt-1.5 text-caption text-danger">{{ $message }}</p>
                             @enderror
                         </div>
+
+                        {{-- Kelas tujuan (PRD § 2D). Terpisah dari kelas pada
+                             tiap soal: satu paket ujian boleh dipakai beberapa
+                             kelas, jadi tidak bisa diturunkan dari soal. --}}
+                        <div>
+                            <x-class-picker :labels="$classLabels"
+                                            :selected="$selectedClasses"
+                                            :locked="$locked" />
+                        </div>
                     </div>
                 </x-card>
 
@@ -195,6 +204,29 @@
                             @if ($user->isGuru()) milik Anda @endif dari bank soal yang tampil.
                         </p>
 
+                        {{-- Filter kelas: hanya menyaring tampilan, tidak mengubah
+                             pilihan yang sudah dicentang. Soal tanpa penandaan
+                             kelas tetap tampil karena berlaku untuk semua
+                             kelas.
+
+                             Sengaja TANPA `name` — ini kendali tampilan, bukan
+                             input yang boleh sampai ke server. Kalau ikut
+                             bernama, field ini ikut terkirim pada setiap POST
+                             walaupun tidak ada artinya. --}}
+                        @if ($classLabels !== [])
+                            <div class="mb-4 max-w-xs">
+                                <x-label name="question-class-filter">Tampilkan Kelas</x-label>
+                                <select id="question-class-filter"
+                                        data-question-class-filter
+                                        class="h-11 w-full rounded-md border border-line bg-neutral px-3 text-sm focus:border-brand">
+                                    <option value="">Semua kelas</option>
+                                    @foreach ($classLabels as $classLabel)
+                                        <option value="{{ $classLabel }}">{{ $classLabel }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                        @endif
+
                         <p class="mb-4 text-sm font-medium">
                             <span data-selected-count>0</span> soal terpilih · total
                             <span data-selected-total>0</span> poin
@@ -202,30 +234,47 @@
 
                         <div class="space-y-2">
                             @forelse ($questions as $question)
-                                <div data-question-row data-subject="{{ $question->subject_id }}"
-                                     class="rounded-md border border-line bg-neutral p-3">
-                                    <div class="flex items-start gap-3">
-                                        <input type="checkbox"
-                                               name="question_ids[]" value="{{ $question->id }}"
-                                               data-question-check
-                                               class="mt-1 h-4 w-4 shrink-0 accent-brand"
-                                               @checked(in_array($question->id, $selectedIds, true))>
-                                        <span class="min-w-0 flex-1">
-                                            <span class="line-clamp-2 block text-sm leading-relaxed">
-                                                {!! \App\Support\HtmlSanitizer::display($question->text) !!}
-                                            </span>
-                                            <span class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-secondary">
-                                                <span>{{ $question->subject?->name }}</span>
-                                                @if ($question->category)
-                                                    <span>· {{ $question->category }}</span>
-                                                @endif
-                                                @if ($question->isMultipleChoice())
-                                                    <x-badge variant="primary">PG</x-badge>
-                                                @else
-                                                    <x-badge variant="neutral">Uraian</x-badge>
-                                                @endif
-                                            </span>
-                                        </span>
+                                @php
+                            // Label kelas per soal, untuk badge di baris dan
+                            // untuk filter klien (data-classes). Sudah dinormalisasi
+                            // supaya persis sama dengan isi select filter di bawah.
+                            $rowClasses = \App\Support\ClassLabel::normalizeMany(
+                                $question->classTags->pluck('class_name')->all(),
+                            );
+                        @endphp
+                        <div data-question-row
+                             data-subject="{{ $question->subject_id }}"
+                             data-classes="{{ implode(',', $rowClasses) }}"
+                             class="rounded-md border border-line bg-neutral p-3">
+                            <div class="flex items-start gap-3">
+                                <input type="checkbox"
+                                       name="question_ids[]" value="{{ $question->id }}"
+                                       data-question-check
+                                       class="mt-1 h-4 w-4 shrink-0 accent-brand"
+                                       @checked(in_array($question->id, $selectedIds, true))>
+                                <span class="min-w-0 flex-1">
+                                    <span class="line-clamp-2 block text-sm leading-relaxed">
+                                        {!! \App\Support\HtmlSanitizer::display($question->text) !!}
+                                    </span>
+                                    <span class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-secondary">
+                                        <span>{{ $question->subject?->name }}</span>
+                                        @if ($question->category)
+                                            <span>· {{ $question->category }}</span>
+                                        @endif
+                                        @if ($rowClasses !== [])
+                                            @foreach ($rowClasses as $rowClass)
+                                                <x-badge variant="info">{{ $rowClass }}</x-badge>
+                                            @endforeach
+                                        @else
+                                            <span>· Semua kelas</span>
+                                        @endif
+                                        @if ($question->isMultipleChoice())
+                                            <x-badge variant="primary">PG</x-badge>
+                                        @else
+                                            <x-badge variant="neutral">Uraian</x-badge>
+                                        @endif
+                                    </span>
+                                </span>
                                         <label class="flex shrink-0 items-center gap-2">
                                             <span class="text-caption text-secondary">Poin</span>
                                             <input type="number" data-question-points

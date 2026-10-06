@@ -27,7 +27,12 @@
 <div {{ $attributes->class('rounded-lg border border-line bg-neutral p-6 shadow-sm') }}>
     <div class="flex items-start justify-between gap-3">
         @if ($label)
-            <p class="text-label font-medium text-secondary">{{ $label }}</p>
+            {{-- `data-stat-label` adalah hook untuk test, bukan gaya: nama
+                 kartu sering muncul lagi di teksripsi halaman, jadi
+                 `assertSee` tidak bisa tahu angka ini milik kartu yang mana.
+                 Pola yang sama sudah dipakai di halaman rekap lewat
+                 `data-result-status`. --}}
+            <p class="text-label font-medium text-secondary" data-stat-label="{{ $label }}">{{ $label }}</p>
         @endif
 
         @if ($icon)
@@ -35,7 +40,7 @@
         @endif
     </div>
 
-    <p class="mt-2 text-3xl font-bold {{ $tones[$tone] ?? $tones['neutral'] }}">
+    <p class="mt-2 text-3xl font-bold {{ $tones[$tone] ?? $tones['neutral'] }}" data-stat-value>
         {{ $value ?? '—' }}
     </p>
 

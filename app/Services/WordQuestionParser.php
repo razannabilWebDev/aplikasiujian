@@ -829,13 +829,20 @@ final class WordQuestionParser
     /**
      * Gabungkan bagian-bagian paragraf sebuah soal menjadi satu teks.
      *
-     * SENGAJA TIDAK dibungkus `<p>`: `question.text` di seluruh aplikasi
-     * diperlakukan sebagai TEKS POLOS — ruang ujian (`exam/room.blade.php`)
-     * merendernya dengan `{{ }}` + `whitespace-pre-line`, dan pratinjau
-     * import menampilkannya apa adanya di dalam `<textarea>`. Dulu parser
-     * selalu emits `<p>...</p>`, sehingga guru harus menghapus tag itu
-     * manual sebelum menyimpan, dan siswa melihat `<p>` literal di layar
-     * ujian. Pemisah antar-bagian cukup baris baru.
+     * SENGAJA TIDAK dibungkus `<p>`. Alasannya bukan sekadar "<p> di dalam
+     * <p>", melainkan karena teks soal diperlakukan sebagai teks polos yang
+     * dipisah baris baru: pratinjau import menampilkannya apa adanya di
+     * dalam `<textarea>`, dan ruang ujian merendernya dengan
+     * `whitespace-pre-line`. Dulu parser selalu emits `<p>...</p>`, sehingga
+     * guru harus menghapus tag itu manual sebelum menyimpan, dan siswa
+     * melihat `<p>` literal di layar ujian.
+     *
+     * Catatan: semua situs render teks soal memakai pagar kedua
+     * `HtmlSanitizer::display()` lewat `{!! !!}`, dan pagar pertama sudah
+     * berjalan di `parse()` baris di atas — jadi kalau someday teks ini
+     * memang perlu `<p>`, yang harus dirapikan adalah pembungkus `<p>` di
+     * tiap situs render, bukan teks yang dihasilkan parser ini.
+     * Dikunci `QuestionTextRenderContractTest`.
      *
      * @param  list<string>  $parts
      */

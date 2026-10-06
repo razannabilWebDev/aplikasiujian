@@ -3,7 +3,7 @@
 > Sumber kebenaran fitur: `prd.md` · Referensi UI/UX: `DESIGN_SYSTEM.md` · Aturan agent: `AGENTS.md`
 > (`design.md` lama diarsipkan sebagai `design.legacy.md` — lihat Catatan Teknis № 27)
 >
-> **Progress: 50 dari 55 item selesai (91%)** — Fase 0 tuntas, dan Fase 1 (PRD)
+> **Progress: 57 dari 58 item selesai (99%)** — Fase 0 tuntas, dan Fase 1 (PRD)
 > tuntas seluruhnya: backend 1A, masuk token + halaman ruang ujian (1B1),
 > auto-save + heartbeat + tombol Kumpulkan (1B2), sub-tahap 1B0 (migrasi UI ke
 > DESIGN_SYSTEM.md/EduLock Navy), anti-cheat client **1B3a (blokir ringan)** +
@@ -25,8 +25,59 @@
 > titik (`submit()` → `grade()`), bobot memakai pivot `exam_questions.points`,
 > uraian menunggu penilaian manual. Rekap per ujian (rata-rata/tertinggi/
 > terendah/peserta, benar-salah-kosong, nilai, status KKM), ekspor CSV, dan
-> halaman detail jawaban per siswa sudah hidup di `/reports`. Tinggal 3C
-> (laporan pelanggaran), 3D (E2E), lalu Fase 4 (Ops).
+> halaman detail jawaban per siswa sudah hidup di `/reports`. **10.6 E2E
+> (Dusk) selesai** — alur siswa dari login form sampai nilai di rekap guru
+> kini dieksekusi browser sungguhan, sekaligus eksekusi pertama 74 KB JS
+> ruang ujian. **Fase 4 tuntas: 8.4 Kelola Pengguna + 8.5 CRUD Mata Pelajaran
+> + 10.7 responsivitas (halaman siswa)** —
+> pengguna: daftar dengan pencarian (nama/NIS) + filter peran & status,
+> tambah/ubah, reset kata sandi oleh admin, dan "hapus" sebagai NONAKTIFKAN
+> (`users.is_active`) agar riwayat nilai & pelanggaran tetap utuh. Mata
+> pelajaran: daftar + pencarian (nama/kode), tambah/ubah, hapus hanya kalau
+> belum dipakai soal/ujian — tanpa migrasi, `routes/web.php` tidak lagi
+> menunjuk `coming-soon`. Impor massal: **8.3 TUNTAS (CSV + `.xlsx`)** — 4
+> langkah (unggah → pratinjau + validasi per baris → pilih baris → simpan),
+> admin-saja, tanpa kolom kata sandi, dan spreadsheet boleh punya baris judul
+> di atas header. Responsivitas: tiga halaman siswa (dasbor, daftar ujian, ruang
+> ujian) diukur sungguhan lewat Dusk di 375/768/1440px — dan menemukan satu
+> bug nyata (header ruang ujian tidak sticky, timer ikut ter-scroll keluar
+> layar) yang sudah diperbaiki.
+>
+> **Penyelesaian 2026-10-06 — 8.3 Tahap 2 (`.xlsx`) + Fase 4 menjadi 56/57.**
+> `phpoffice/phpspreadsheet` ^5.10 dipasang sebagai pengecualian aturan stack
+> yang disetujui, `ext-gd` diaktifkan di `php.ini` mesin ini, dan 25 test
+> `.xlsx` baru membuktikan alurnya ujung-ke-ujung — termasuk menemukan bahwa
+> parser sempat gagal total karena satu blok `use` kehilangan awalan `PhpOffice\`
+> (tidak akan pernah ketahuan tanpa test). Lihat **Catatan Teknis № 59**.
+>
+> **Perbaikan 2026-10-06 — penargetan kelas untuk siswa.** Ujian bertag XI-A
+> sebelumnya tampil untuk siswa kelas X, karena `scopeOpenForStudent()`
+> menyaring jadwal saja dan `exam_classes` tidak pernah dipakai di jalur
+> siswa. Ini membatalkan keputusan 2D yang tercatat (kelas = metadata guru
+> saja); sekarang ditegakkan di daftar siswa, di gerbang token, dan di angka
+> dasbor. Lihat **Catatan Teknis № 58**.
+>
+> **Penyelesaian 2026-10-06 — 8.6 Ganti Kata Sandi & Pemulihan Akun + Fase 4 menjadi 57/58.**
+> Setelah impor massal, 500 siswa berbagi satu kata sandi dan tidak punya
+> cara menggantinya sendiri; kini ada: form **Ganti Kata Sandi** untuk semua
+> peran (`/account/password`), penanda `users.must_change_password` +
+> middleware `password.changed` yang menahan seluruh halaman sampai sandi
+> diganti sendiri, serta halaman **Lupa Kata Sandi?** yang menjelaskan jalur
+> resmi tanpa form apa pun (anti account-enumeration — `MAIL_MAILER=log` dan
+> kolom email memang kosong). Lihat **Catatan Teknis № 60**.
+>
+> **Perluasan 2026-10-06 — Kapasitas impor massal 8.3: 500 → 5.000 baris.**
+> Batas 500 baris/2 MB menolak berkas sekolah yang sah. Kini
+> `BulkUserParser::MAX_ROWS` = 5000 dan `MAX_KILOBYTES` = 4096, pratinjau
+> terpaginasi (100 baris/halaman) + filter status/pencarian, pilihan lintas
+> halaman dikirim sebagai **satu** field POST `rows_compact="2-4,10,12-15"`
+> (bebas `max_input_vars`), dan **hash kata sandi dijalankan ONCE per batch**
+> (per-baris = ±50 menit untuk 5.000 baris di `BCRYPT_ROUNDS=12`). Dua jebakan
+> tersembunyi ditemukan & diperbaiki: validasi per baris menyalin array
+> identifier **per baris** (O(n²) memori — ledak di 5.000 baris), dan pembaca
+> `.xlsx` memuat seluruh workbook ke memori (kini dua-pass `ChunkReadFilter` +
+> `readDataOnly`, ter-bounded di `header + MAX_ROWS + 1`). Lihat
+> **Catatan Teknis № 61**.
 
 ## Dua Sumbu Penomoran (baca sebelum kerja)
 
@@ -44,8 +95,8 @@ Ada **dua penomoran berbeda** di proyek ini dan keduanya dipakai berdampingan. J
 | **Fase 0** | Fondasi Teknis | — *(tidak ada di PRD)* | 1.1–1.5 · 2.1–2.8 · 3.1–3.4 · 4.5 · 5.1–5.3 · 6.1–6.6 · 7.1–7.3 · 9.3 · 10.1–10.5 | ✅ Selesai (36 item) |
 | **Fase 1** | Pelaksanaan & Pengawasan Ujian | § 2 **A** Ruang Ujian · **B** Anti-Cheat | 4.3 · 5.4–5.6 · 7.4–7.7 · 9.1 | 🟢 Tuntas (5.6 = 1B3a + 1B3b selesai 2026-10-03) |
 | **Fase 2** | Manajemen Soal & Ujian | § 2 **C** Import Word · **D** Bank Soal · **E** Kelola Ujian | 4.1 · 4.2 · 6.7 · 9.2 | ✅ Selesai (4 item) |
-| **Fase 3** | Penilaian & Pelaporan | § 2 **F** Hasil & Rekap Nilai · **G** Laporan Pelanggaran | 4.4 · 8.1 · 8.2 · 10.6 | 🟡 Sebagian (3C penilaian manual uraian + 8.1 ekspor selesai — sisa 8.2 laporan pelanggaran, 10.6 E2E) |
-| **Fase 4** | Administrasi Sistem | § 2 **H** Akun & Hak Akses | 8.3 · 10.7 | ⬜ Belum (2 item) |
+| **Fase 3** | Penilaian & Pelaporan | § 2 **F** Hasil & Rekap Nilai · **G** Laporan Pelanggaran | 4.4 · 8.1 · 8.2 · 10.6 | ✅ Selesai (3C penilaian manual uraian + 8.1 ekspor + 8.2 laporan pelanggaran + 10.6 E2E Dusk) |
+| **Fase 4** | Administrasi Sistem | § 2 **H** Akun & Hak Akses | 8.3 · 8.4 · 8.5 · 10.7 | ✅ Selesai (8.4 kelola pengguna, 8.5 CRUD mapel, **8.3 impor massal CSV + `.xlsx`**, 10.7 responsivitas halaman siswa — lihat Catatan Teknis № 49, 51, 52, 53, 57 & 59) |
 
 > Item Fase 0 sengaja **tidak diberi tag satu per satu** — semuanya sudah `[x] ✅`.
 > Tabel pemetaan di atas adalah sumber kebenaran tunggal; jangan diduplikasi di tiap baris.
@@ -72,8 +123,8 @@ Maka satu lapisan fondasi teknis harus dibangun lebih dulu. Diberi label **Fase 
 | **0** | Project Setup, Database, Models, Auth + RBAC, Layout, Test | ✅ Selesai |
 | **1 (PRD)** | Ruang Ujian Siswa & Anti-Cheat | 🟢 Fase 1 tuntas (1A · 1B1 · 1B2 · 1B3a · 1B3b · 1C) |
 | **2 (PRD)** | Bank Soal, Kelola Ujian, Import Word | ✅ Selesai (2A Bank Soal + 2B Kelola Ujian + 2C Import Word) |
-| **3 (PRD)** | Auto-Grading, Rekap Nilai, Laporan Pelanggaran | 🟡 3A auto-grading + 3B rekap/ekspor + 3C penilaian manual uraian + 3E visibilitas nilai selesai — tinggal 8.2 laporan pelanggaran, 8.3 impor massal, 10.6 E2E, 10.7 responsif |
-| **4 (PRD)** | Manajemen Pengguna, Impor Masal, Polish | ⬜ Belum |
+| **3 (PRD)** | Auto-Grading, Rekap Nilai, Laporan Pelanggaran | ✅ 3A auto-grading + 3B rekap/ekspor + 3C penilaian manual uraian + 3E visibilitas nilai + **8.2 laporan pelanggaran** + **10.6 E2E Dusk** selesai |
+| **4 (PRD)** | Manajemen Pengguna, Impor Masal, Polish | ✅ Selesai — 8.4 Kelola Pengguna, 8.5 CRUD Mapel, **8.3 impor massal CSV + `.xlsx`**, **8.6 ganti kata sandi & pemulihan akun**, **10.7 responsivitas halaman siswa** |
 
 ## Konvensi
 
@@ -369,6 +420,29 @@ bisa dimanipulasi lewat Inspect Element.
   > **Fase 1A menambah:** `markHeartbeat()` / `silentSeconds()` / `isClientAlive()`
   > + konstanta `HEARTBEAT_GRACE_SECONDS` (awal 60; **1C menaikkannya ke 90** =
   > 4,5× interval heartbeat 20 dtk, lihat Catatan Teknis № 30).
+- [x] ✅ 4.6 Penandaan kelas pada Bank Soal + Ujian — *Fase 2 (PRD)* `[Selesai 2D]`
+  > Sub-tahap **2D** — lihat bagian `## 2D — Penandaan Kelas (Sub-tahap, Selesai)`.
+  > Ini yang menutup baris PRD § 2D "*Kategorisasi: Fitur pencarian dan
+  > pengelompokan berdasarkan Mata Pelajaran, Kelas, atau Bab*". Sebelumnya
+  > hanya mapel (filter) dan kategori/Bab (filter) yang bisa dicari — **Kelas
+  > belum ada sama sekali**, padahal di baris yang sama PRD menyebutnya.
+
+- [x] ✅ 4.7 Perbaikan bug ruang ujian + N+1 daftar ujian + dead code status — *Ronde A* `[Selesai]`
+  > Bukan fitur baru — pembenaman yang tidak masuk item mana pun. Lihat
+  > bagian `## Ronde A — Perbaikan Bug, N+1, dan Dead Code`.
+  > Menutup 4 temuan:
+  > 1. **A1** — ruang ujian merender teks soal dengan `{{ }}`, satu-satunya dari
+  >    7 situs render yang tidak lewat pagar kedua `HtmlSanitizer::display()`.
+  >    Siswa melihat tag mentah (`&lt;b&gt;`) untuk setiap soal berformat.
+  > 2. **A1b** — teks soal di Bank Soal dibungkus `<p>`, padahal sanitizer
+  >    mengizinkan `<p>`. Peramban menutup `<p>` luar lebih dulu, jadi
+  >    `line-clamp-2` mati dan sel tabel merembet.
+  > 3. **A2** — `ExamPolicy::delete()` memakai `sessions()->doesntExist()` yang
+  >    dipanggil per baris di `@can('delete', $exam)`. **16 query untuk 15
+  >    ujian** di halaman daftar ujian.
+  > 4. **A3 + A4** — `Exam::scopeVisible()` dead code (dan salah, karena
+  >    memfilter kolom `status` yang basi), plus `ExamStatus::Draft` yang tak
+  >    terjangkau: opsi filter yang selalu mengembalikan 0 baris.
 
 ## 5. Security & Anti-Cheat
 
@@ -426,8 +500,10 @@ bisa dimanipulasi lewat Inspect Element.
 
 - [x] ✅ 5.6 Deteksi Pindah Tab / Fullscreen / blokir klik kanan — *Fase 1 (PRD)* `[Sedang]`
   > **1B3a** (blokir ringan, bobot 0) + **1B3b** (deteksi berat, bobot 1) sudah
-  > selesai: `resources/js/exam-guard.js` (IIFE `window.ExamGuard`, tanpa
-  > framework) + partial `resources/views/exam/_guard-scripts.blade.php`.
+  > selesai: `resources/js/exam/guard.js` (IIFE `window.ExamGuard`, tanpa
+  > framework) + `resources/js/exam/guard-queue.js` (throttle global +
+  > `MAX_DRAIN_PER_FLUSH`) + partial
+  > `resources/views/exam/_guard-scripts.blade.php`.
   > Bobot 0 masuk tabel `violations` tanpa menaikkan `violation_count`
   > (lihat 5.5); bobot 1 menaikkan counter dan memicu auto-submit saat
   > menyentuh `max_violations`.
@@ -632,14 +708,182 @@ bisa dimanipulasi lewat Inspect Element.
   > `#app-topbar`, dan `[data-print="hide"]` serta memberi
   > `print-color-adjust: exact` pada `[data-print="keep"]`.
 
-- [ ] ⬜ 8.2 Laporan & visualisasi pelanggaran — *Fase 3 (PRD)*
-  > Rekap 3B sudah menyiapkan kolom "Jumlah Pelanggaran" per sesi dan blok
-  > ringkasan waktu/pelanggaran di drilldown. Yang tersisa: halaman laporan
-  > untuk **pengawas** (`resources/views/dashboard/pengawas.blade.php` belum
-  > ada — sekarang hanya ada `siswa`, `guru`, dan `admin`). Laporan ini
-  > sudah punya datanya lengkap di server: test 3B memastikan angka
-  > pelanggaran sengaja tidak dirender ke siswa, bukan dihapus dari database.
-- [ ] ⬜ 8.3 Impor masal akun siswa/guru — *Fase 4 (PRD)*
+- [x] ✅ 8.2 Laporan & visualisasi pelanggaran — *Fase 3 (PRD)* — **selesai 2026-10-04**
+  > Satu halaman laporan untuk **guru + admin** di `reports/violations`, bukan
+  > role `pengawas` baru: PRD tidak pernah menyebut role itu, dan menambahnya
+  > berarti satu paket (role, permission, halaman login, policy) lagi tanpa
+  > perlu. Menu "Pengawasan" di sidebar dipecah dua supaya tidak ada lagi satu
+  > entri yang mencampur rekap nilai dengan laporan pelanggaran.
+  >
+  > **Tampilan.** Empat `x-stat` (Total Pelanggaran, Sesi Bermasalah, Di Ambang
+  > Batas, Jenis Paling Sering), tabel rincian per jenis, tabel sesi bermasalah,
+  > dan riwayat kejadian (50 per halaman). **Tidak ada grafik** —
+  > `DESIGN_SYSTEM.md` § 12 "Monitoring Ujian" menetapkan kartu + tabel
+  > peserta dan tidak menyebut grafik sama sekali, jadi kata "visualisasi" di
+  > PRD dibaca sebagai angka besar + persentase per jenis, bukan chart. Tidak
+  > ada komponen meter/persen baru, jadi `DESIGN_SYSTEM.md` tidak perlu diubah.
+  >
+  > **Angka dihitung ulang dari tabel `violations`**, bukan dibaca dari
+  > `exam_sessions.violation_count` (Catatan Teknis № 46). Berlaku untuk
+  > `reports/violations` DAN drilldown `reports/sessions/{id}`, jadi dua
+  > halaman itu tidak mungkin saling bertentangan.
+  >
+  > **Filter.** `exam` + `q` mempersempit semua; `type` hanya menyaring riwayat
+  > historis — kartu dan rincian per jenis tetap utuh supaya halaman ini tetap
+  > berfungsi sebagai gambaran keseluruhan. Filter yang tidak dikenal DIBUANG
+  > lalu diberi peringatan, bukan ditolak 422 (Catatan Teknis № 47).
+  >
+  > **Berkas.** `app/Services/ViolationReportService.php` (baru) ·
+  > `app/Http/Requests/Report/ViolationReportRequest.php` (baru) ·
+  > `app/Enums/ViolationType.php` (`countedValues()`) ·
+  > `app/Http/Controllers/ReportController.php` (`violations()`, `showSession()`) ·
+  > `routes/web.php` · `resources/views/reports/violations.blade.php` (baru) ·
+  > `resources/views/reports/session.blade.php` ·
+  > `resources/views/reports/index.blade.php` ·
+  > `resources/views/partials/sidebar.blade.php` ·
+  > `resources/views/components/stat.blade.php` (hook `data-stat-*`) ·
+  > `resources/views/components/input.blade.php` (prop `value` opsional) ·
+  > `tests/Feature/Exam/ViolationReportTest.php` (baru, 33 test) ·
+  > `tests/Unit/EnumTest.php` (1 test) · `tests/Feature/Exam/ExamReportTest.php` ·
+  > `tests/Feature/Exam/ExamEntryTest.php`.
+  >
+  > Nol perubahan pada skema, migrasi, `.env`, logika auto-grading, dan logika
+  > keamanan ruang ujian.
+
+- [x] ✅ 8.3 Impor masal akun siswa/guru — *Fase 4 (PRD)*
+  > **TUNTAS 2026-10-06 — Tahap 1 (CSV) dan Tahap 2 (`.xlsx`) sama-sama
+  > selesai.** Detail lengkap ada di sub-tahap "## 8.3 — Impor Massal" di
+  > bawah.
+  >
+  > - **Tahap 1 — CSV ✅ (2026-10-05).** Nol dependensi baru, cukup `fgetcsv`,
+  >   patuh aturan stack. Alur **pratinjau + validasi per baris + pilih baris +
+  >   simpan**, bukan insert langsung. 30 test baru.
+  > - **Tahap 2 — `.xlsx`/`.xlsm` ✅ (2026-10-06).** Pengecualian aturan stack
+  >   **sudah diberikan**; `phpoffice/phpspreadsheet` ^5.10 + `ext-gd`. Satu
+  >   parser baru di belakang `BulkUserParser` yang sama, jadi kedua Form
+  >   Request **tidak perlu disentuh sama sekali** — dan memang tidak.
+  >   25 test baru; suite penuh **500 hijau / 1920 assertion**.
+  > - **Format lawas `.xls` sengaja ditolak** dengan pesan yang menyuruh
+  >   menyimpan ulang dari Excel, bukan galat pustaka.
+  >
+  > **Perluasan kapasitas ✅ (2026-10-06): 500 → 5.000 baris.** Batas
+  > `MAX_ROWS` = 5000, `MAX_KILOBYTES` = 4096; pratinjau terpaginasi
+  > (100/halaman) + filter status & pencarian; pilihan lintas halaman dikirim
+  > sebagai satu field `rows_compact` (rentang), di-ekspansi di
+  > `ImportUserStoreRequest::prepareForValidation()`; hash sandi sekali per
+  > batch; `.xlsx` dibaca dua-pass (probe header → bound `header+MAX_ROWS+1`)
+  > dengan `readDataOnly`. 9 test baru; suite penuh **526 hijau / 2054
+  > assertion**. Lihat Catatan Teknis № 61.
+  >
+  > Prasyarat yang sudah ada: `users` (8.4) **dan** `subjects` (8.5) **selesai**.
+
+- [x] ✅ 8.4 Kelola Pengguna (dasbor admin) — *Fase 4 (PRD § 2H)*
+  > **Selesai 2026-10-04.** Detail lengkap ada di sub-tahap
+  > "## 8.4 — Kelola Pengguna" di bawah. Ringkas: daftar + pencarian
+  > (nama/NIS) + filter peran & status, tambah/ubah pengguna (kata sandi
+  > awal), reset kata sandi oleh admin tanpa tahu sandi lama, dan "hapus"
+  > sebagai **nonaktifkan** (`users.is_active`) supaya riwayat nilai &
+  > pelanggaran tetap utuh. Admin tidak bisa menonaktifkan dirinya sendiri.
+  > 17 test baru; suite penuh 411 hijau.
+  >
+  > **Riwayat perencanaan (dipertahankan):** item ini tidak pernah ada di
+  > tasklist, padahal PRD § 2H memintanya eksplisit: "Dasbor admin untuk
+  > menambah, mengedit, atau me-reset kata sandi pengguna." Dua bagian dari
+  > satu section PRD itu terpisah statusnya: bullet kedua sudah bernomor
+  > (8.3), bullet ketiga tidak — sebabnya 8.3 tidak bisa dikerjakan sendiri.
+  >
+  > Lingkup yang diminta PRD, dan tidak lebih:
+  >
+  > - Daftar pengguna dengan pencarian (nama / NIS) dan filter peran.
+  > - Tambah pengguna baru (siswa atau guru) dengan kata sandi awal.
+  > - Edit nama, NIS, email, dan peran.
+  > - **Reset kata sandi** oleh admin tanpa mengetahui password lama.
+  > - Hapus: preferably nonaktifkan, bukan hard delete, karena `users` sudah
+  >   direferensikan `exam_sessions`, `questions`, dan `exams.created_by`.
+  >   Soft delete (atau kolom status) lebih aman. **Putusan (2026-10-04):
+  >   kolom `is_active` boolean, BUKAN soft delete** — alasan lengkap di
+  >   sub-tahap. Soft delete membuat `session->user` menjadi null dan semua
+  >   laporan harus diubah ke `withTrashed()`; kolom status tidak.
+  >
+  > Sisi yang harus dijaga: peran `admin` tidak boleh bisa mencabut aksesnya
+  > sendiri (dijaga `UserPolicy::deactivate`), dan NIS harus unik (sudah ada
+  > di `users.username`).
+
+- [x] ✅ 8.5 CRUD Mata Pelajaran — *Fase 4 (PRD, kebutuhan deployment)*
+  > **Selesai 2026-10-05.** Detail lengkap ada di sub-tahap
+  > "## 8.5 — CRUD Mata Pelajaran" di bawah. Ringkas: daftar + pencarian
+  > (nama/kode), tambah, ubah, dan hapus **hanya kalau belum terpakai** soal
+  > atau ujian. Halaman **Admin saja**; `subjects.*` menggantikan
+  > `Route::view(..., 'coming-soon')`.
+  >
+  > Tiga keputusan yang dikunci (dipilih 2026-10-05):
+  > 1. **Hapus = hard delete, hanya saat belum terpakai.** Bukan soft delete
+  >    dan bukan status, jadi **tanpa migrasi**. Alasannya: kolom status akan
+  >    membuat dropdown Bank Soal & Kelola Ujian ikut menawarkan mapel
+  >    nonaktif kecuali semua query diubah, sementara mapel belum terpakai
+  >    tidak punya data yang perlu dilindungi.
+  > 2. **Halaman Admin saja.** Guru memakai mapel lewat dropdown di Bank Soal
+  >    & Kelola Ujian, jadi tidak pernah butuh halaman ini.
+  > 3. **`code` dinormalisasi huruf besar + trim** (`SubjectCode::normalize`),
+  >    sehingga `unique('subjects','code')` tidak bisa ditipu "mtk" vs "MTK".
+  >
+  > **Bukan permintaan PRD.** PRD tidak pernah menyebut manajemen mata
+  > pelajaran; ia hanya menyebut `subjects` sebagai tabel (PRD § 3) dan
+  > menyuruh seeder membuat "Subject contoh" (PRD § 4). Yang membuat item ini
+  > perlu adalah konsekuensi yang sudah terverifikasi:
+  >
+  > - `app/Models/Subject.php` dan relasinya sudah lengkap.
+  > - `resources/views/exams/form.blade.php:82` mengisi dropdown mapel dari
+  >   database, bukan dari daftar hardcode.
+  > - Tapi rutenya masih `Route::view('subjects', 'coming-soon')`, jadi
+  >   **tidak ada cara membuat mapel dari aplikasi**.
+  >
+  > Akibatnya: instalasi segar yang tidak menjalankan seeder demo tidak bisa
+  > membuat ujian sama sekali, karena tidak ada mapel untuk dipilih. Daftar
+  > demo di `prd.md` § 4 karena itu bukan opsional.
+
+- [x] ✅ 8.6 Ganti Kata Sandi & Pemulihan Akun — *Fase 4 (PRD § 2H)*
+  > **Selesai 2026-10-06.** Detail lengkap ada di sub-tahap
+  > "## 8.6 — Ganti Kata Sandi & Pemulihan Akun" di bawah. Ringkas: form
+  > **Ganti Kata Sandi** untuk semua peran di `/account/password`, penanda
+  > `users.must_change_password` + middleware `password.changed` yang
+  > menahan seluruh halaman (HTML → redirect, JSON → 403) sampai sandi
+  > diganti sendiri, serta halaman **Lupa Kata Sandi?** yang tanpa form apa
+  > pun. 17 test baru. Lihat **Catatan Teknis № 60**.
+  >
+  > **Kenapa item ini ada dan tidak ada di PRD versi awal:** 8.3 (impor
+  > massal) membuat 500 akun berbagi SATU kata sandi, sementara 8.4 hanya
+  > menyediakan ganti sandi dari sisi admin. Titik eksploitasi terakhirnya
+  > sederhana dan sudah dipastikan: NIS/NIP tercetak di kartu dan dibagikan
+  > di kelas, daftarnya tidak dirahasiakan, jadi siapa pun yang bisa membaca
+  > satu daftar kelas bisa masuk sebagai siswa lain — dan "ujian digital
+  > aman" hanya berarti sedikit kalau begitu. Celahnya bukan bug, melainkan
+  > ketiadaan: tidak ada satu pun kode yang mengizinkan pemilik akun
+  > mengganti sandinya sendiri.
+  >
+  > **Bukan permintaan baru, tapi penutup lingkaran yang belum selesai.**
+  > PRD § 2H sudah meminta "reset kata sandi" dan "autentikasi aman";
+  > bagian yang kurang adalah kelanjutan logis keduanya. Karena itu
+  > `prd.md` § 2H diberi SATU bullet baru (bukan dirombak), dan seluruh
+  > keputusan teknisnya dicatat di № 60.
+  >
+  > **Tiga jalur diuji, satu per peran:**
+  >
+  > - Admin membuat akun → `must_change_password = true`.
+  > - Admin mereset sandi → `true` lagi (reset tidak bisa dipakai sebagai
+  >   pintu belakang untuk melewati kewajiban ganti sandi).
+  > - Impor massal CSV/XLSX → `true` untuk seluruh baris.
+  >
+  > **Dua jalur yang sengaja tidak dibuat:**
+  >
+  > - **Reset lewat email.** `MAIL_MAILER=log` (link tidak pernah terkirim)
+  >   dan kolom `email` nullable karena template impor tidak memintanya.
+  >   Membangun form yang tidak akan pernah menghasilkan email adalah
+  >   menipu pengguna.
+  > - **Form "NIS/NIP + email" apa pun.** Balasan berbeda untuk akun yang
+  >   ada dan yang tidak ada = account enumeration. Halaman `forgot-password`
+  >   karena itu murni penjelasan jalur resmi, dan test-nya menuntut
+  >   tidak adanya `<form` sama sekali.
 
 ## 9. System Automation & Enforcement
 
@@ -764,8 +1008,89 @@ bisa dimanipulasi lewat Inspect Element.
   > `tests/Unit/ViteFontsTest.php` (6 test) mereproduksi kedua bentuk manifest
   > Verifikasi live: 4 preload + 1 inline `<style>` ter-render, font URL HTTP 200
 
-- [ ] ⬜ 10.6 Pengujian E2E siswa menjawab sampai nilai keluar — *Fase 3 (PRD)*
-- [ ] ⬜ 10.7 Pengecekan responsivitas antarmuka — *Fase 4 (PRD)*
+- [x] ✅ 10.6 Pengujian E2E siswa menjawab sampai nilai keluar — *Fase 3 (PRD)*
+  > **Putusan (2026-10-04): `laravel/dusk` (Composer).** E2E berarti browser
+  > sungguhan, bukan sebutan lain untuk test yang memanggil HTTP handler.
+  > Terpasang **v8.7.0**, suite `Tests\Browser` (opt-in, TIDAK masuk pipeline
+  > wajib). ChromeDriver 154 di `vendor/laravel/dusk/bin/chromedriver-win.exe`
+  > (unduhan `dusk:install` gagal karena cURL 60/SSL, dipasang manual).
+  >
+  > Yang dibuktikan, semuanya lewat browser sungguhan:
+  > 1. `SmokeTest` (2 test) — login dirender, middleware tamu bekerja.
+  > 2. `StudentExamFlowTest::test_siswa_menjawab_soal_dan_nilainya_muncul_di_rekap_guru`
+  >    — login FORM sungguhan (`24001`/`password`), token `ABC123`, ruang
+  >    ujian, klik radio → `change` → `POST /answer` → `data-answered="true"`
+  >    dikonfirmasi server, Kumpulkan → modal → `flushPending()` → `POST /submit`,
+  >    auto-grading (10/20 = 50,0%), lalu rekap guru menampilkan `Ani Siswa`
+  >    dan `50,0%`. **Ini eksekusi pertama 74 KB JS ruang ujian.**
+  > 3. `StudentExamFlowTest::test_perpindahan_tab_dicatat_sebagai_pelanggaran_bobot_satu`
+  >    — `visibilitychange` sungguhan menghasilkan baris `violations`
+  >    `tab_switch`; `violation_count` dicocokkan dengan hitung ulang dari tabel.
+  >
+  > Infrastruktur: `tests/DuskTestCase.php` menyalakan ChromeDriver di
+  > `#[BeforeClass] prepare()`; `tests/Browser/Concerns/StartsServer.php`
+  > menyalakan `php artisan serve --env=dusk.local` di port dari
+  > `config('app.url')` (**8125**, bukan 8000 milik dev server). Database
+  > terpisah `database/dusk/dusk.sqlite`; `DatabaseTruncation`, bukan
+  > `RefreshDatabase` (server HTTP proses terpisah → migrasi di `prepare()`
+  > tidak boleh, facade belum boot). Konfigurasi `phpunit.dusk.xml` dan
+  > `.env.dusk.local`.
+  >
+  > Pelanggaran bobot 1 yang dipicu ChromeDriver **disengaja dan diassert**,
+  > bukan ditutupi `withoutMiddleware()` — itu perilaku produksi yang benar.
+  >
+  > Konsekuensi yang tetap dicatat sebagai hutang teknis: dependensi Composer
+  > di luar aturan stack, unduhan Chrome/driver di mesin ini, dan `npm run
+  > build` (manifest Vite, `public/hot` harus tidak ada) jadi prasyarat.
+  > Karena itu Dusk tetap suite opt-in.
+  >
+  > File: `tests/DuskTestCase.php`, `tests/Browser/Concerns/StartsServer.php`,
+  > `tests/Browser/SmokeTest.php`, `tests/Browser/StudentExamFlowTest.php`,
+  > `phpunit.dusk.xml`, `.env.dusk.local`. Verifikasi: `php artisan dusk`
+  > → **4 test / 26 assertion PASS**; `php artisan test` tetap
+  > **392 test / 1566 assertion PASS**; `pint --test` 4 file PASS.
+
+- [x] ✅ 10.7 Pengecekan responsivitas antarmuka — *Fase 4 (PRD)*
+  > **Ronde ini: halaman siswa saja** (dasbor, daftar ujian, ruang ujian).
+  > Halaman internal (bank soal, kelola ujian, laporan, admin) menyusul di
+  > ronde lain; scope dipersempit karena justru di ponsel-lah halaman siswa
+  > benar-benar dibuka, dan ruang ujian adalah yang paling tidak boleh gagal.
+  >
+  > **Diukur, bukan dibaca.** Membaca kelas Tailwind tidak membuktikan apa
+  > pun soal § 23: yang harus benar adalah HASIL hitungan CSS. Karena itu
+  > semua pengukuran lewat Dusk sungguhan di viewport 375/768/1440px.
+  >
+  > **Viewport disetel lewat CDP, bukan `resize()`** — jendela Chrome punya
+  > lebar MINIMUM (terukur 489px di mesin ini), jadi `resize(375)` mentok di
+  > 489px dan berlaku asinkron sehingga bisa menimpa override berikutnya.
+  > `Emulation.setDeviceMetricsOverride` (via `ChromeDevToolsDriver`) bekerja
+  > di tingkat Halaman: hasilnya persis yang diminta dan bertahan melewati
+  > navigasi. Kalau tetap meleset, test GAGAL dengan angka sebenarnya —
+  > bukan hijau sambil mengukur lebar yang salah. Lihat Catatan Teknis № 57.
+  >
+  > **Bug nyata yang ketemu dan diperbaiki:** header ruang ujian tidak
+  > sticky, jadi timer ikut ter-scroll keluar layar (`top = -138px` di
+  > 375px) — melanggar § 23 "Timer must remain visible". Header kini
+  > `sticky top-0 z-20`. Efek sampingnya: panel "Daftar Nomor Soal" di layar
+  > besar harus turun dari `lg:top-6` → `lg:top-28` supaya tidak tersembunyi
+  > di bawah header yang kini opaque. Footer (sebelumnya/berikutnya/
+  > Kumpulkan) sengaja TIDAK dibuat sticky: ronde keamanan ujian berikutnya
+  > akan menambah jenis soal & tombol, jadi menguncinya sekarang mengubah
+  > target ketuk tanpa masukan produk.
+  >
+  > File: `tests/Browser/Concerns/InteractsWithViewport.php` (baru — satu
+  > `probe()` JS sebagai sumber tunggal angka; `atViewport`/`atMobileViewport`/
+  > `atTabletViewport`/`atDesktopViewport`; `assertNoHorizontalOverflow`,
+  > `assertTapTargetHeight`, `assertStaysInViewportWhileScrolled`),
+  > `tests/Browser/StudentPagesResponsiveTest.php` (baru — 9 test),
+  > `resources/views/components/layouts/exam.blade.php` (header sticky),
+  > `resources/views/exam/room.blade.php` (offset aside).
+  > Verifikasi: `php artisan dusk` → **4 smoke/flow + 9 responsiv = 13 test
+  > PASS**; `php artisan test` **466 hijau / 1798 assertion**;
+  > `pint --test` 155 file bersih; `npm run build` OK. Ketiga assertion
+  > dibuktikan tidak hijau-palsu dengan menyuntikkan overflow 2000px,
+  > melepas `sticky`, dan mengembalikan `lg:top-6` — ketiganya gagal seperti
+  > seharusnya.
 
 ---
 
@@ -905,7 +1230,7 @@ setiap akhir ronde verifikasi, agar ronde berikutnya mulai dari nol.
     Kumpulkan — memindahkan risiko kehilangan jawaban ke detik-detik akhir
     ujian. Endpoint ini murah (satu `UPDATE` by primary key), jadi liberal
     tidak berarti berbahaya.
-24. ⚠️ **`exam-poll` (30/menit) dipakai BERSAMA oleh heartbeat dan violation.**
+24. **`exam-poll` (30/menit) dipakai BERSAMA oleh heartbeat dan violation.**
     Ini yang harus diingat sebelum nulis 1B3a: **jangan kirim satu
     `POST /violation` per event klik-kanan.** Siswa yang kesal karena klik
     kanannya diblokir bisa menghasilkan 30+ event dalam sem menit, dan
@@ -1107,7 +1432,870 @@ setiap akhir ronde verifikasi, agar ronde berikutnya mulai dari nol.
 >     parser untuk dokumen valid, route, controller, Form Request, UI, atau
 >     skema; 29 test `QuestionImportTest` tetap hijau.
 
-## 1B0 — Migrasi UI ke `DESIGN_SYSTEM.md` (Sub-tahap, Selesai)
+> 37. **Entitas HTML di dalam nilai atribut Blade ter-escape dua kali.**
+>     Menulis `subtitle="{{ $nama }} &mdash; {{ $judul }}"` pada
+>     `<x-layouts.app>` menghasilkan `&amp;mdash;` di HTML akhir — Blade
+>     tidak menyentuh teks literal di antara interpolasi, lalu
+>     `components/layouts/app.blade.php:61` merender `{{ $subtitle }}`
+>     yang escape-nya sekali lagi. Browser men-decode `&amp;` → `&` lalu
+>     **menampilkan teks literal `&mdash;`**. Terlihat di layar **dan di
+>     hasil cetak**, karena keduanya memakai `<header>` yang sama dan
+>     CSS cetak (`resources/css/app.css` blok `@media print`) hanya
+>     menyembunyikan sidebar/topbar/`[data-print='hide']` — header tetap
+>     ikut tercetak. Yang dikunci: (a) **pakai karakter langsung**
+>     (em dash `—`), bukan entitas, di dalam nilai atribut apa pun;
+>     `{!! !!}` dilarang karena isinya data yang diisi guru/siswa
+>     (`$exam->title`, `user->name`) → celah XSS. (b) Entitas di
+>     **HTML mentah di luar `{{ }}`** (`&middot;`, `&rarr;`, `&mdash;`
+>     di `reports/show.blade.php:41`) tetap benar dan tidak boleh
+>     disentuh. (c) Regresi dikunci **dua** test: satu menolak
+>     `&amp;` di depan tanda baca pada header rekap + drilldown —
+>     mengunci **kelas** bug-nya, bukan hanya dua instance-nya; satu lagi
+>     menguji isi sel "Nilai Akhir" saat sesi belum dinilai.
+>     (d) **Test lama ternyata lulus karena bug ini** —
+>     `assertSee('&mdash;')` meng-escape argumennya menjadi
+>     `&amp;mdash;`, jadi ia sebenarnya **mengassert bahwa header
+>     rusak**, bukan placeholder-nya. Sudah ditulis ulang dengan
+>     `assertSame("\u{2014}", trim($m[1]))` yang menguji elemen
+>     "Nilai Akhir" secara langsung. Dua perbaikan diuji balik dengan
+>     sengaja menyisipkan ulang `&mdash;` dan mengganti placeholder
+>     `—` menjadi `0` — keduanya harus gagal. 298 test / 1255 asersi
+>     hijau (×3), `pint --test` 113 file bersih. Hanya 2 baris view
+>     yang berubah; nol perubahan skema, controller, atau logika.
+
+> 38. **`belongsToMany` tidak bisa dipakai untuk pivot yang kuncinya bukan
+>     kunci model.** Helper itu menuntut pivot menyimpan kunci model
+>     terkait dan membangun join dari asumsi tersebut. Untuk
+>     `question_classes` yang kolomnya `class_name` (teks), hasilnya
+>     `inner join question_classes on questions.id = question_classes.class_name`
+>     — yaitu **kolom teks dibaca sebagai kunci**. Yang paling berbahaya,
+>     gejalanya tidak berupa error: `sync()` tetap menulis baris yang
+>     terlihat masuk akal (dan `assertDatabaseHas` tetap hijau), sementara
+>     setiap pembacaan berikutnya mengembalikan nol baris. Fitur ini
+>     memakai pivot model + `HasMany`, sama seperti `ExamQuestion` di 2B.
+>     Aturan umum: kalau pivot tidak punya `<model>_id` ke model lain,
+>     `belongsToMany` bukan jawabannya.
+> 39. **"Tanpa tag" berarti "untuk semua kelas" — jadi filter TIDAK boleh
+>     menyembunyikannya.** Kolom kosong ditampilkan "Semua kelas", tapi
+>     `whereHas` polos justru menyembunyikan baris kosong itu. Dua
+>     pernyataan yang saling meniadakan di layar yang sama, dan yang salah
+>     lebih berbahaya karena berEfek lanjutan: guru memfilter "X-A", melihat
+>     paket soalnya berkurang, lalu menyimpulkan paketnya bermasalah.
+>     Dikunci sebagai
+>     `whereHas(...)->orWhereDoesntHave('classTags')` di dalam satu closure
+>     `where`, diulang identik untuk Bank Soal, Ujian, **dan** filter klien
+>     di `resources/js/exams/form.js`. Ditutup test untuk ketiganya — bukan
+>     hanya untuk sisi server, karena dua sisi ini bisa saja berbeda
+>     karena dua sisi ini bisa saja berbeda jawaban tanpa satu pun gagal.
+> 40. **Aturan `nullable` membuat kunci HILANG dari `validated()`, bukan
+>     bernilai `null`.** `$validated['category']` aman selama form selalu
+>     mengirim field itu; payload yang tidak menyertakannya menghasilkan 500
+>     "Undefined array key". Tidak terlihat selama 2A karena tidak ada jalur
+>     yang mengirimnya tanpa `category`. Diperbaiki `?? null`; pelajaran
+>     umumnya: setiap akses `$validated['x']` untuk kolom yang boleh kosong
+>     perlu penjaga, karena "tidak dikirim" dan "dikirim kosong" adalah dua
+>     hal berbeda bagi Laravel.
+> 41. **Kunci field saat terkunci harus membandingkan "terkirim" dengan
+>     "tersimpan", bukan "ada tidaknya yang terkirim".** Form ujian yang
+>     sudah punya sesi menampilkan kelas sebagai badge tanpa `name`, jadi
+>     request biasa **tidak mengirim field kelas sama sekali**. Kalau
+>     kuncinya berbasis "field terisi", `class_names` yang kosong akan
+>     terbaca sebagai "guru menghapus semua kelas" dan perubahan judul yang
+>     biasa tidak akan pernah bisa disimpan. Dikunci: error hanya kalau
+>     label yang terkirim benar-benar berbeda dari label tersimpan — label
+>     yang sama persis dianggap "bukan perubahan". Diuji dengan dua kasus
+>     yang saling berlawanan (kirim label lain = ditolak; kirim label sama
+>     atau tidak kirim = diterima).
+> 42. **`HtmlSanitizer` sudah dua pagar sejak awal; yang bocor cuma satu
+>     situs.** Pagar pertama (tulis) ada di `QuestionBankService` dan
+>     `WordQuestionParser`. Pagar kedua (baca) ada di 4 situs. Yang bocor
+>     hanya `exam/room.blade.php` yang memakai `{{ }}` — jadi 5 dari 7
+>     situs render benar, dan ruang ujian justru satu-satunya yang paling
+>     sering dipakai siswa. Dari 7 situs render teks soal, hanya 1 yang
+>     salah, dan hanya 1 yang selalu dibaca.
+>     Pengalaman: bug "kelas" seperti ini tidak ketahuan dari pencarian
+>     teks biasa, karena bentuk kodenya **terlihat benar**. Yang
+>     membuatnya terlihat adalah membandingkan seluruh situs render satu
+>     per satu, bukan membaca satu saja.
+>     Dikunci `QuestionTextRenderContractTest` (10 test, 3 lapis):
+>     (a) **perilaku** — markup yang diizinkan ter-render di keempat
+>     halaman, dan `<script>` yang ditulis langsung ke DB (simulasi data
+>     lama) tetap dibuang saat dibaca; (b) **statis** — sapuan `*.blade.php`
+>     menolak `{{ ...->text }}` di luar `<textarea>` serta `{!! ...->text !!}`
+>     tanpa `HtmlSanitizer::display()`; (c) **statis** — pembungkus teks soal
+>     tidak boleh `<p>`.
+> 43. **`DOMDocument` libxml tidak meniru algoritma pohon HTML5.** Test
+>     berbasis DOM untuk "`<p>` di dalam `<p>`" akan hijau menyesatkan:
+>     libxml tidak menutup `<p>` luar saat menemukan `<p>` dalam, sedangkan
+>     peramban menutupnya (aturan "a `p` start tag in body" saat ada `p`
+>     terbuka) — akibatnya `line-clamp-2` dan pembatas lebar sel ikut mati.
+>     Pemeriksaan dipindah ke **sumber Blade** dengan regex, karena sisi itu
+>     memang bisa dibuktikan. Efek sampingnya langsung bernilai: aturan
+>     tersebut menangkap pelanggaran nyata di `questions/index.blade.php`
+>     yang tidak akan pernah terlihat oleh test DOM.
+>     Pelajaran tambahan: **pola regex harus diuji balik.** Versi pertama
+>     (`->text\s*!!\}`) tidak pernah cocok, karena sumber Blade menulis
+>     `display($question->text) !!}` — ada `)` di antaranya. Test hijau,
+>     memeriksa nol apa pun. Bug paling berbahaya adalah assertion yang
+>     tidak bisa gagal.
+> 44. **`@can()` di dalam loop = N+1 yang tidak terlihat di profiler.**
+>     `ExamPolicy::delete()` memakai `$exam->sessions()->doesntExist()`,
+>     dipanggil sekali per baris `@can('delete', $exam)` di halaman daftar
+>     ujian: **16 query `exam_sessions` untuk 15 ujian.** Diperbaiki dengan
+>     `withExists(['sessions as has_sessions'])` — subselect di SQL, nol
+>     query dan nol baris tambahan, bukan `with('sessions')` yang akan
+>     menarik seluruh sesi — ditambah `Exam::hasSessions()` yang memakai
+>     atribut kalau ada dan jatuh ke query kalau tidak, supaya halaman form
+>     yang memeriksa satu model tetap benar. Dikunci test yang menghitung
+>     **hanya** query ke `exam_sessions` (kurang dari atau sama dengan 2),
+>     dibuktikan gagal dengan angka 16 saat perbaikan sengaja dibalik.
+> 45. **Kolom yang cuma ditulis adalah bom waktu, bukan teknisiti.**
+>     Setelah `ExamStatus::Draft` dihapus, `exams.status` jadi tidak pernah
+>     dibaca di mana pun — tapi default kolomnya masih `'draft'` di migrasi
+>     asli, nilai yang kini DI LUAR enum, sehingga `Exam::status` akan
+>     melempar `ValueError` begitu ada baris yang lahir tanpa menyet status.
+>     Semua jalur aplikasi memang menyet status, jadi belum terpicu — itu
+>     jebakan, bukan jaminan. Diperbaiki migrasi
+>     `2026_10_04_000002` (default jadi `'scheduled'`). Indeks
+>     `(status, start_time)` sengaja dibiarkan; `down()` sengaja tidak
+>     mengembalikan default ke `'draft'`, karena `ExamStatus` tidak ikut
+>     di-rollback sehingga memulihkannya hanya membuka `ValueError` yang
+>     sama. Konsekuensinya siklus migrate → rollback → migrate tidak
+>     mengembalikan kolom ke keadaan semula, dan `up()` dibuat idempoten
+>     terhadap keadaan itu.
+>     Aturan umum: sebelum menghapus case enum, cari dulu **default kolom
+>     dan nilai lain yang masih bisa lahir dari jalur lain**. Menghapus
+>     case enum saja tidak cukup — database bisa saja menghasilkan nilai
+>     yang sudah tidak punya case.
+
+> 46. **Counter di memori bisa kurang hitung; log tidak bisa.** Angka
+>     pelanggaran pada laporan (8.2) **dihitung ulang dari tabel `violations`**
+>     dengan `whereIn('violation_type', ViolationType::countedValues())`,
+>     bukan dibaca dari `exam_sessions.violation_count`. Alasannya,
+>     `ExamSessionService::logViolation()` menaikkan counter pada instance model
+>     yang sedang di memori lalu melakukan `save()`. Dua request yang datang
+>     bersamaan untuk sesi yang sama masing-masing membaca counter LAMA,
+>     masing-masing menambah satu, lalu masing-masing menulis hasil yang sama:
+>     satu dari dua kejadian hilang dari counter, tapi keduanya ada di log.
+>     Laporan yang membaca counter akan menampilkan angka yang terlalu kecil dan
+>     tidak pernah bisa dijelaskan. Hitungan ulang dari log juga menutup celah
+>     lain, yaitu counter bisa diubah manual lewat SQL atau salah hitung dari
+>     migrasi, sedangkan log bersifat append-only.
+>     Konsekuensi yang disengaja: laporan bisa berbeda dari angka yang dulu
+>     tampil di drilldown 3B. Itu alasannya drilldown ikut dihitung ulang juga,
+>     agar dua halaman tidak pernah berbeda kabar.
+>     Aturan turunan: **kolom yang bisa ditulis dari luar aplikasi tidak boleh
+>     jadi sumber kebenaran laporan.** Sumber kebenaran laporan harus bisa
+>     direkonstruksi dari data yang tercatat.
+>
+> 47. **Filter yang tidak dikenal dibuang + diperingatkan, bukan ditolak.**
+>     Halaman laporan pelanggaran hidup di query string GET, dan URL-nya harus
+>     bisa dibagikan. `?type=ngawur` yang dibalas 422 menghapus halaman yang
+>     sedang dibaca; `?exam=abc` yang diam-diam berubah jadi "semua"
+>     menampilkan LEBIH BANYAK data dari yang diminta, dan itu yang berbahaya,
+>     karena guru mengira sedang melihat satu scope sempit padahal sedang
+>     melihat semuanya. Jadi `ViolationReportRequest` membuang nilai yang tidak
+>     dikenal dan mencatatnya lewat `droppedFilters()`, lalu Blade menampilkan
+>     peringatan berisi nama filter yang diabaikan. `q` dipangkas ke 60
+>     karakter (`Str::limit`) dengan alasan yang sama: memotong lebih baik
+>     daripada menolak.
+>     Sebaliknya, `exam` **sengaja tidak** divalidasi dengan `exists:exams,id`,
+>     dan itu bukan kelalaian. `?exam=999999` dan `?exam=<id milik guru lain>`
+>     harus sama-sama menghasilkan laporan kosong dengan alasan yang sama.
+>     Membedakan keduanya akan mengubah halaman ini menjadi pemeriksa keberadaan
+>     id.
+>
+> 48. **Dua jebakan `LIKE` yang keduanya lolos dari 8 test hijau.** Keduanya
+>     ketahuan hanya karena satu test khusus ditulis untuk masing-masing, jadi
+>     keduanya layak catatan tersendiri.
+>
+>     **(a) `whereHas()` + `orWhere*()` tanpa `where(closure)` = filter yang
+>     diam.** Untuk mencari `name` atau `username`, penulisan yang paling
+>     natural adalah:
+>
+>     ```php
+>     ->whereHas('user', fn ($u) => $u
+>         ->orWhere('name', 'like', $pattern)
+>         ->orWhere('username', 'like', $pattern))
+>     ```
+>
+>     Hasilnya **selalu benar**. Eloquent sudah menaruh
+>     `exam_sessions.user_id = users.id` di dalam subquery yang sama, lalu
+>     `orWhere` menyambungkannya dengan boolean `or`:
+>
+>     ```sql
+>     exists (select * from users
+>       where exam_sessions.user_id = users.id
+>         or (name like ? or username like ?))   -- selalu benar
+>     ```
+>
+>     Bentuk `where(fn => ... orWhere ...)` ada justru karena alasan itu:
+>     `where()` dengan closure membuat grup baru yang di-AND-kan dengan syarat
+>     relasi. Gejalanya tidak mencolok, yaitu HTTP 200, halaman penuh, tanpa
+>     error; hanya daftar yang terlalu banyak, dan itu justru penyebab paling
+>     mungkin dilaporkan user sebagai "filternya tidak jalan". Di halaman ini
+>     daftar yang terlalu banyak berarti membocorkan nama siswa yang tidak
+>     seharusnya muncul, jadi ini bug otorisasi, bukan bug tampilan.
+>
+>     **(b) Karakter escape `LIKE` harus dinyatakan eksplisit, tidak boleh
+>     mengandalkan bawaan driver.** `likePattern()` men-escape `%` dan `_`,
+>     tapi MariaDB memakai `\` sebagai karakter escape bawaan sedangkan SQLite
+>     tidak punya karakter escape bawaan sama sekali, dan `\` di sana hanya
+>     karakter biasa. Tanpa klausa `ESCAPE`, pola yang sama berarti "cari teks
+>     yang memuat dua garis miring" di MySQL dan "cari teks yang memuat dua
+>     karakter apa pun" di SQLite: hasil benar di produksi, salah di test, dan
+>     tidak ada satu pun yang gagal. Jadi setiap query memakai
+>     `LIKE ? ESCAPE ?` dengan `\` di-bind sebagai parameter.
+>
+>     Dari sisi SQL injection kedua-duanya sudah aman, karena nilainya tetap
+>     di-bind. Yang belum aman adalah polanya.
+>
+> 49. **Ada fitur PRD tanpa item tasklist: "2H Kelola Pengguna".** PRD § 2H
+>     meminta pengelolaan pengguna (siswa/guru) beserta reset kata sandi dan
+>     pengaktifan/nonaktifan akun. Tidak ada item bernomor untuk itu di
+>     dokumen ini, padahal `routes/web.php` masih menyertakan `users` (dan
+>     `subjects`) sebagai `Route::view(..., 'coming-soon')`, dan
+>     `dashboard/admin.blade.php` masih menampilkan tiga angka `value="0"`
+>     yang tidak membaca apa pun. Jadi ada pekerjaan Fase 4 yang tidak dapat
+>     dilacak dan tidak akan selesai hanya karena tidak tercatat di sini.
+>     Perlu item baru (misalnya 8.4) sebelum dikerjakan.
+>     Konsekuensi sampingan yang sudah terverifikasi: tidak adanya halaman
+>     pengguna yang bermakna juga alasan kenapa tidak ada role `pengawas` di
+>     8.2. PRD menyebut "pengawas" sebagai pemakai laporan, tapi sistem ini
+>     hanya punya tiga role (`admin`, `guru`, `siswa`).
+>
+> 50. **Dusk adalah browser sungguhan, dan itu langsung menemukan satu bug
+>     yang tidak akan pernah terlihat test HTTP.** `waitForLocation()`
+>     membandingkan `window.location.pathname` dengan `==` **persis**, bukan
+>     wildcard — berbeda dari `assertPathIs()` yang memang mendukung `*`.
+>     Test pertama versi awal menulis `waitForLocation('/exam/session/*')`,
+>     yang secara harfiah menunggu path bernama `/exam/session/*` dan selalu
+>     timeout meski redirect ke ruang ujian berhasil. Test kedua kebetulan
+>     tidak terkena karena ia menunggu elemen `[data-question-block]`.
+>     Pelajarannya bukan "hati-hati dengan wildcard", tapi bahwa E2E hanya
+>     bernilai kalau benar-benar dijalankan; assertion yang belum pernah
+>     dieksekusi adalah asumsi, bukan bukti. `assertPathIs()` tetap dipakai
+>     untuk path pasti (mis. `/student/dashboard`), sedangkan path ber-id
+>     ditunggu lewat elemen khas halaman.
+>
+>     Tiga detail infrastruktur yang tidak boleh disederhanakan:
+>
+>     **(a) `php artisan dusk` tidak menyalakan server aplikasi.** Ia hanya
+>     menjalankan ChromeDriver. Karena itu `StartsServer` menyalakan
+>     `php artisan serve --env=dusk.local` sendiri per kelas test, dan port
+>     diambil dari `config('app.url')` (8125), bukan ditulis dua kali.
+>     Tanpa `--env=dusk.local`, server membaca `.env` pengembangan
+>     (MySQL, data asli) dan test mengotori database dev.
+>
+>     **(b) `DatabaseTruncation`, bukan `RefreshDatabase`.** Server HTTP
+>     adalah proses terpisah yang memegang koneksi ke `database/dusk/dusk.sqlite`.
+>     `RefreshDatabase` menjalankan migrasi di dalam proses PHPUnit dan
+>     membuat dua proses berebut file yang sama. `DatabaseTruncation`
+>     menjalankan `migrate:fresh` pada test pertama lalu mengosongkan isi
+>     tabel. Karena itu `prepare()` (static, dipanggil sebelum application
+>     boot) tidak boleh memanggil migrasi — facade belum tersedia.
+>
+>     **(c) Pelanggaran bobot 1 yang dipicu ChromeDriver diassert, bukan
+>     ditutupi.** Berpindah tab membuat dokumen ruang ujian benar-benar
+>     `hidden`, dan `guard.js` mencatat `tab_switch`. Itu perilaku produksi
+>     yang benar, jadi test menghitung ulang dari tabel `violations` dan
+>     mencocokkannya dengan `violation_count`. `withoutMiddleware()` akan
+>     menyembunyikan jalur yang justru sedang diuji.
+>
+>     Hutang yang diterima eksplisit: dependensi Composer di luar aturan
+>     stack, unduhan Chrome/driver manual (`dusk:install` gagal karena cURL
+>     60/SSL), dan `npm run build` sebagai prasyarat (manifest Vite harus ada,
+>     `public/hot` harus tidak ada). Karena itu Dusk **opt-in** dan tidak
+>     pernah masuk pipeline wajib.
+>
+> 51. **"Hapus pengguna" = nonaktifkan, bukan hard delete — dan itu butuh
+>     kolom, bukan soft delete.** `exam_sessions.user_id` memakai
+>     `cascadeOnDelete()`, jadi menghapus baris `users` ikut memusnahkan
+>     seluruh riwayat nilai & pelanggaran siswa. Dua mekanisme dipertimbangkan:
+>
+>     - **Soft delete (`deleted_at`)** ditolak. Meski baris tetap ada, relasi
+>       `session->user` mengembalikan **null** untuk baris ter-*trash*, jadi
+>       setiap laporan yang menampilkan nama siswa harus diubah ke
+>       `withTrashed()` — kalau satu query terlewat, nama siswa hilang dari
+>       laporan tanpa error. Lebih buruk lagi, `User` belum memakai
+>       `SoftDeletes`, jadi menambahkannya mengubah perilaku **semua** query
+>       user di seluruh aplikasi sekaligus.
+>     - **Kolom `is_active` boolean** dipilih. Baris tetap hidup dan relasi
+>       `session->user` tetap mengembalikan objek User apa adanya, jadi nol
+>       perubahan pada query laporan. Hanya login yang diblokir.
+>
+>     Login ditolak di `LoginRequest::authenticate()` **setelah** kredensial
+>     benar, lalu `Auth::logout()` dipanggil untuk mencabut sesi yang sudah
+>     ditulis `attempt()`. Pesannya sengaja berbeda ("Akun ini dinonaktifkan")
+>     supaya pengguna tidak mengira lupa sandi; trade-off ini diterima karena
+>     NIS/NIP bukan rahasia. `UserPolicy::deactivate` melarang admin
+>     menonaktifkan dirinya sendiri — sama seperti `delete`.
+>
+>     Verifikasi: `php artisan test` **411 hijau / 1624 assertion** (17 test
+>     `UserManagementTest` baru), `pint --test` 13 berkas berubah bersih,
+>     `npm run build` sukses (entry `resources/js/users/form.js` masuk
+>     manifest).
+>
+> 52. **CRUD mata pelajaran: tiga keputusan yang menolak jalan pintas.**
+>     Item 8.5 berasal dari konsekuensi terverifikasi, bukan permintaan PRD
+>     (lihat itemnya). Tiga keputusan diambil 2026-10-05, dan ketiganya
+>     memilih **tanpa mengubah skema**:
+>
+>     **(a) Hapus = hard delete, hanya saat belum terpakai. Bukan soft
+>     delete, bukan kolom status.** Dua alternatif ditolak dengan alasan
+>     yang bisa diuji:
+>     - *Soft delete* (`deleted_at`) tidak ada gunanya di sini. Yang perlu
+>       dilindungi adalah `questions.subject_id` & `exams.subject_id`, dan
+>       keduanya **sudah `cascadeOnDelete()`** (`create_exams_table`,
+>       `create_questions_table`) — jadi baris soal/ujian ikut terhapus.
+>       Yang tersisa hanyalah baris mapel dengan `deleted_at` terisi,
+>       tanpa satu pun baris yang masih menunjuknya.
+>     - *Kolom status* (`is_active`) justru **lebih berbahaya** daripada
+>       soft delete, karena ia tidak melakukan cascade sama sekali: mapel
+>       nonaktif tetap di dropdown Bank Soal, Impor Word, dan Kelola Ujian
+>       (ketiganya memanggil `Subject::query()->orderBy('name')` tanpa
+>       filter), sehingga guru bisa memilih mapel yang "dimatikan", dan
+>       Bank Soal / Impor Word / Kelola Ujian tidak bisa membedakan mapel
+>       aktif dari yang sudah dinonaktifkan. Semua query itu tersebar di
+>       tiga controller, jadi menutup celah itu berarti filter baru di
+>       setiap form — dengan risiko tidak konsisten di tempat yang lupa.
+>
+>     Karena itu mapel terpakai **ditolak hapus** (403), bukan dihapus
+>     sebagian. `SubjectPolicy::delete()` memakai `Subject::hasUsage()`,
+>     bukan `questions()->exists()` langsung: ability itu dipanggil dari
+>     `@can('delete', $subject)` pada SETIAP baris daftar, jadi versi query
+>     langsung berarti 2 query per baris. `withCount` di
+>     `SubjectController::index()` sudah menjawabnya di baris yang sama,
+>     dan fallback ke query di `hasUsage()` disengaja: kalau atribut
+>     tidak termuat lalu dijawab "belum terpakai", policy akan mengizinkan
+>     penghapusan mapel terpakai.
+>
+>     **(b) Halaman Admin saja, dan grup route-nya DIGESER ke atas.**
+>     `subjects.*` tadinya ada di dalam grup `role:admin,guru`. Menaruh
+>     grup `role:admin` baru di BAWAH grup `admin,guru` akan membuat
+>     `/subjects` tetap tertangkap middleware `admin,guru` yang lebih dulu
+>     cocok — jadi guru masih bisa membukanya. Urutan grup di
+>     `routes/web.php` adalah bagian dari kontrak, bukan gaya penulisan.
+>     Entri sidebar pun ikut dipindah ke blok `@role('admin')`: menu yang
+>     menuju 403 lebih buruk daripada menu yang tidak ada. Guru tetap punya
+>     Bank Soal & Kelola Ujian, dan mapel tersedia di sana sebagai dropdown.
+>
+>     **(c) `code` dinormalisasi huruf besar + trim.** `subjects.code` unik
+>     dan hanya 20 karakter, jadi tanpa normalisasi "mtk", "Mtk", dan
+>     " MTK " lolos sebagai tiga baris berbeda untuk satu mapel yang sama.
+>     Normalisasi terjadi di DUA tempat dan itu bukan duplikasi: Form Request
+>     (`prepareForValidation`) supaya validasi `unique` melihat bentuk
+>     kanonik, dan `SubjectService` supaya nilai yang tersimpan pasti
+>     kanonik walau request datang dari jalur lain. Atribut HTML
+>     `autocapitalize="characters"` + `uppercase` cuma tampilan — kalau
+>     hanya itu, Inspect Element mengirim `mtk` dan `unique` bisa ditipu.
+>
+>     Dua jebakan kecil yang ditemukan sambil mengerjakan:
+>     - **`assertDontSee(route(...))` tidak bisa menguji "tombol tidak
+>       dirender"** di halaman ini: URL hapus `/subjects/1` berawalan sama
+>       dengan tautan ubah `/subjects/1/edit`, jadi assertion-nya salah
+>       gagal meski tombolnya memang tidak ada. Test memakai hook
+>       `data-subject-delete="{id}"` (pola yang sama dengan
+>       `data-stat-label` / `data-result-status` yang sudah dipakai).
+>     - **Verifikasi live terhadap data dev tidak bisa dijalankan di mesin
+>       ini** — MySQL lokal (XAMPP) sedang mati, jadi `artisan tinker`
+>       gagal "connection refused". Bukan bug kode: `php artisan test`
+>       memakai SQLite in-memory dan seluruh verifikasi 8.5 sudah hijau di
+>       sana.
+>
+> ### Catatan Teknis № 53 — Impor CSV: tiga hal yang HANYA ketahuan karena
+> > tes, bukan karena baca kode (2026-10-05, item 8.3 Tahap 1)
+>
+> 1. **`rewind()` setelah deteksi delimiter, atau SELURUH berkas terbaca
+>    kosong.** `detectDelimiter()` mencoba beberapa delimiter, dan setiap
+>    percobaan mengulang handle sampai habis. Setelah percobaan terakhir,
+>    handle sudah menunjuk EOF — jadi pembacaan header berikutnya
+>    mengembalikan `null` dan parser melaporkan "berkas kosong" untuk
+>    berkas yang isinya jelas. Gejalanya tidak menunjuk ke penyebabnya sama
+>    sekali: tidak ada error, tidak ada header terbaca, hanya pesan
+>    "kosong" untuk berkas yang jelas tidak kosong. Ditangkap oleh test
+>    `test_bom_dan_pemisah_titik_koma_terbaca`, bukan oleh logika.
+>
+> 2. **Nomor baris harus yang dilihat admin, bukan indeks array.** Kolom
+>    "Baris" di pratinjau menampilkan nomor baris pada berkas ASLI (mulai
+>    2, karena baris 1 = header). Kalau form mengirim indeks positional
+>    (`rows[0]`, `rows[1]`) sementara tabel menampilkan nomor baris, maka
+>    setiap pesan galat akan menunjuk baris yang salah — dan admin akan
+>    memperbaiki baris yang memang tidak bermasalah. Karena itu yang
+>    dikirim formulir adalah NOMOR BARIS, diambil kembali persis dari
+>    session.
+>
+> 3. **`errors` harus ikut dibawa ke langkah simpan, bukan hanya disimpan
+>    saat pratinjau.** UI tidak merender checkbox untuk baris bermasalah,
+>    tapi formulir bisa direkayasa; lebih penting lagi, sesi pratinjau bisa
+>    dipakai ulang. `import()` karena itu memeriksa ulang `errors` tiap
+>    baris terpilih dan menolak dengan pesan yang menyebut nomor barisnya —
+>    sekaligus menutup jalur "baris gagal validasi tapi tetap tersimpan".
+
+### Catatan Teknis № 54 — Tiga jebakan yang muncul di 8.3 dan akan muncul
+> > lagi di Tahap 2 (`.xlsx`)
+
+> 1. **Batas `MAX_ROWS`/ukuran HARUS milik kontrak parser, bukan
+>    implementasinya.** Versi pertama menaruh `MAX_ROWS` di
+>    `CsvUserParser`, lalu controller dan Form Request mereferensikannya
+>    sebagai `CsvUserParser::MAX_ROWS`. Itu berarti Tahap 2 tidak cukup
+>    menambahkan parser kedua — ia juga harus meng-edit controller, dua Form
+>    Request, dan view. Dipindahkan ke `BulkUserParser` sebagai konstanta
+>    interface, jadi seluruh pemanggil otomatis benar.
+>
+> 2. **Angka Excel: bersihkan hanya pola yang pasti artefak.** `24001.0`
+>    → `24001` jelas-jelas hasil konversi float Excel. Tapi `2.4001` (pemisah
+>    ribuan gaya Indonesia) **tidak boleh** disentuh: NIS memang boleh memuat
+>    karakter selain angka, jadi "memperbaiki" `2.4001` berarti menebak
+>    format nomor pada kode yang tidak kehilangan informasi. Aturannya
+>    disempit jadi `/^\d+\.0+$/` — hanya bentuk yang tidak mungkin terjadi
+>    pada NIS yang diketik manusia.
+>
+> 3. **CSV kosong itu dua kasus berbeda, dan bedanya terlihat di UI.**
+>    "Header ada tapi tidak ada baris" (impor berarti lupa mengisi apa-apa)
+>    versus "berkas benar-benar nol byte" (impor salah pilih berkas). Keduanya
+>    ditolak, tapi pesannya harus berbeda — bukan satu pesan "berkas kosong"
+>    untuk dua kegagalan yang langkah perbaikannya berbeda.
+>
+> **Hasil uji saat Tahap 2 dikerjakan (2026-10-06):** butir 1 **hanya
+> separuhnya benar**, dan itu dicatat apa adanya supaya tidak ada yang mencari
+> "kenapa Form Request ikut berubah". `MAX_ROWS`/ukuran di kontrak memang
+> berhasil mencegah semua pemanggil ikut berubah -- **kedua Form Request nol
+> perubahan**, karena aturan `mimes` ternyata membaca `extensions()` dari
+> parser yang terikat. Yang tetap berubah adalah `BulkUserImportService`,
+> controller, rute, dan view, tapi **karena alasan lain yang tidak terduga
+> waktu catatan ini ditulis**: path upload di server tidak punya ekstensi,
+> jadi parser harus menerimanya dari klien. Butir 2 benar sepenuhnya
+> (`getValue()` dipakai, bukan hasil format) dan memang mencegah
+> `24001.0` serta notasi ilmiah. Butir 3 benar sepenuhnya: sheet
+> header-tanpa-data dan sheet kosong punya pesan berbeda.
+
+### Catatan Teknis № 55 — Impor massal: keputusan yang mengikat
+
+> 1. **Tanpa kolom kata sandi di CSV, dan itu bukan kelalaian.** Kolom
+>    sandi berarti kredensial ikut tersebar ke semua orang yang menerima
+>    berkas CSV (wali kelas, kepala sekolah, grup pesan) — dan setiap akun
+>    lalu perlu reset manual. Kata sandi ditetapkan admin SATU KALI untuk
+>    seluruh impor, dan halaman hasil import menyarankan tiap siswa
+>    menggantinya setelah login pertama. Konsekuensi yang disadari: semua
+>    akun baru berbagi satu sandi awal, jadi sandi itu harus segera
+>    dibagikan.
+>
+> 2. **Aturan validasi diekstrak ke `UserProfileRules`.** Awalnya
+>    `StoreUserRequest`, `UpdateUserRequest`, dan importer CSV masing-masing
+>    punya salinan aturan username/email/role/class. Itu bom waktu: saat
+>    batas panjang berubah di form, impor diam-diam tetap memakai aturan
+>    lama dan tidak ada test yang gagal — dua jalur ini sama-sama "benar"
+>    menurut definisi masing-masing. Ketiganya sekarang menarik dari satu
+>    sumber, termasuk array `messages()`.
+>
+> 3. **Penggantian `unique:users,...` dengan pengecekan luring di
+>    pratinjau, dengan pesan yang SAMA.** `unique` dievaluasi sekali per
+>    baris, jadi pratinjau 500 baris menembak 1000 query index. Yang
+>    menentukan bukan hanya kecepatan: pesan errornya tetap diambil
+>    dari `UserProfileRules::messages()`, jadi "sudah dipakai" berarti hal
+>    yang sama di form dan di pratinjau. Di sisi lain, identifier
+>    yang sudah terpakai ikut diisi ulang dari baris yang sedang dibaca —
+>    tanpa itu, NIS kembar di baris 47 dan baris 90 akan lolos hanya karena
+>    baris 47 tidak ikut dihitung, dan kesalahannya baru meledak saat
+>    INSERT.
+>
+> 4. **Kolom header yang tidak dikenal = peringatan, bukan error.**
+>    Menjadikannya error akan membuat fitur tidak terpakai (berkas nyata
+>    punya kolom `no`/`keterangan`), tetapi diam-diam juga berbahaya: kolom
+>    yang salah nama (`nis` alih-alih `username`) menganggur, dan barisnya
+>    lolos padahal isinya belum lengkap. Warning yang ditampilkan +
+>    validasi kolom wajib yang keras adalah titikimbangannya.
+
+### Catatan Teknis № 56 — Halaman pratinjau: checkbox bermasalah dihilangkan,
+> > bukan dinonaktifkan
+
+> Baris yang gagal validasi tidak punya `checkbox` sama sekali — bukan
+> `checkbox disabled`. Alasannya: label yang tidak bisa diklik lebih jujur
+> daripada yang terlihat bisa diklik lalu ditolak server tanpa penjelasan.
+> Dan karena checkbox tidak ada, `select all` di JS cukup
+> meng-iterate `[data-import-select]` — yang isinya sudah pasti hanya baris
+> valid — tanpa perlu memfilter berdasarkan status baris.
+
+### Catatan Teknis № 57 — Responsivitas (10.7): tiga hal yang hanya ketahuan
+> > dengan merender halaman sungguhan (2026-10-05)
+
+> 1. **`resize()` ChromeDriver TIDAK bisa dipakai untuk menguji mobile.**
+>    Jendela Chrome punya lebar minimum yang diatur OS — terukur **489px**
+>    di mesin ini. Jadi `resize(375, 812)` tidak pernah menghasilkan 375px;
+>    ia mentok di 489px. Lebih buruk lagi resize jendela berlaku ASINKRON:
+>    kalau CDP dipanggil tepat setelahnya, resize yang mendarat belakangan
+>    menimpa override CDP. Dua hal itu bersama-sama membuat test "menguji
+>    375px" padahal mengukur 489px — dan tetap hijau, karena tidak ada yang
+>    memeriksa lebar sebenarnya. Solusinya
+>    `Emulation.setDeviceMetricsOverride` lewat `ChromeDevToolsDriver`
+>    (endpoint `/session/:id/goog/cdp/execute`), yang bekerja di tingkat
+>    Halaman. **Catatan:** `RemoteWebDriver::execute()` TIDAK bisa dipakai
+>    untuk ini — ia hanya menerima perintah yang terdaftar di tabel W3C, dan
+>    `setDeviceMetricsOverride` bukan salah satunya.
+>
+> 2. **Kondisi tunggu harus `window.innerWidth`, bukan
+>    `document.documentElement.clientWidth`.** Keduanya tidak sama: begitu
+>    halaman cukup tinggi untuk memunculkan scrollbar tegak, `clientWidth`
+>    menyusut selebar scrollbar (terukur: **360px** untuk viewport 375px),
+>    sedangkan `innerWidth` tetap 375px. Memakai `clientWidth` sebagai syarat
+>    akan menggantung selamanya pada halaman berisi banyak — yang justru
+>    semua halaman yang diuji. Dan sebagaimana aturan umum test ini: kalau
+>    viewport tidak bisa disetel, test GAGAL dengan angka sebenarnya, bukan
+>    hijau sambil mengukur lebar yang salah.
+>
+> 3. **Bug timer ruang ujian hanya muncul karena digulir, bukan karena
+>    dibaca.** Header ruang ujian tidak `sticky`, jadi saat siswa menggulir
+>    ke soal panjang timer ikut naik ke luar layar (`top = -138px` di
+>    375px) — melanggar § 23 "Timer must remain visible". Tidak ada satu pun
+>    kelas Tailwind yang salah baca: layoutnya wajar, kelasnya valid, dan
+>    hanya pengukuran `getBoundingClientRect().top` SETELAH `scrollTo` yang
+>    membuktikannya. Ditemukan oleh `assertStaysInViewportWhileScrolled`,
+>    bukan oleh review kode.
+
+### Catatan Teknis № 58 — Penargetan kelas untuk siswa (membalik keputusan 2D)
+> (2026-10-06)
+
+> **Bug yang dilaporkan:** ujian yang diperuntukkan untuk XI-A tetap muncul
+> di daftar ujian siswa kelas X.
+>
+> **Penyebabnya bukan filter yang salah — filternya tidak ada.**
+> `Exam::scopeOpenForStudent()` menyaring **hanya** jadwal
+> (`start_time`/`end_time`). Penandaan kelas 2D hanya pernah dipakai sebagai
+> metadata sisi guru: filter `?class=` di `ExamController::index()` dan
+> checkbox di form. Tidak satu pun jalur sisi siswa menyentuh
+> `exam_classes`, jadi **setiap** ujian yang terbuka tampil untuk
+> **semua** siswa, apa pun kelasnya.
+>
+> 1. **Ini membalik keputusan yang tercatat di 2D, dan itu disengaja.**
+>    Sub-tahap 2D menulis eksplisit: *"Filter kelas tidak membatasi sesi
+>    siswa yang boleh masuk ujian — paket ujian tetap yang menentukan, kelas
+>    tujuan hanya metadata untuk guru."* Keputusan itu masuk akal saat 2D
+>    dibuat (menambahkan gate bisa mengunci siswa dari ujian karena salah
+>    tag), tapi hasil akhirnya bukan yang dipakai — atau memang tidak
+>    disadari. Sekarang penargetan kelas ditegakkan di **dua** tempat:
+>
+>    - **Daftar** — `Exam::scopeForStudent()`, dipakai `Exam\EntryController`
+>      dan `DashboardController`.
+>    - **Gerbang token** — `ExamPolicy::join()`. Ini yang paling penting:
+>      token 6 karakter sering ditulis di papan pengawas di depan satu
+>      ruang, jadi siswa kelas lain yang membacanya akan bisa masuk ke
+>      ujian yang bukan haknya. Menyembunyikan baris dari daftar **tidak**
+>      menutup jalan itu.
+>
+> 2. **Satu aturan, dua bentuk — harus ditulis berpasangan.** `scopeForStudent()`
+>    (query) dan `isForStudent()` (per-model) adalah pasangan wajib,
+>    persis seperti `scopeOpenForStudent()`/`isOpenForStudent()` yang sudah
+>    ada. Kalau scope longgar sementara policy ketat, siswa melihat ujian
+>    yang tokennya ditolak; kalau sebaliknya, ujian menghilang padahal
+>    tokennya benar. Test `test_daftar_dan_gerbang_token_pakai_aturan_kelas_yang_sama`
+>    mengunci kedua bentuk itu agar tidak bisa menyimpang.
+>
+> 3. **Dua pengecualian yang sengaja menjaga arah kesalahan.** Pengaman
+>    hanya boleh terasa satu arah — menyaring terlalu banyak. Jadi:
+>    (a) ujian **tanpa** penandaan kelas tetap untuk semua kelas (keputusan
+>    2D № 4, tetap berlaku), dan (b) siswa yang `class_name`-nya **kosong**
+>    tidak pernah dikunci. Tanpa (b), satu akun siswa yang kelasnya belum
+>    diisi akan melihat nol ujian dan tidak punya cara mendiagnosisnya.
+>    Keduanya punya test.
+>
+> 4. **`orWhereDoesntHave()` wajib di dalam closure.** Ditulis di luar, `OR`
+>    akan membatalkan seluruh `WHERE` lain pada query — termasuk
+>    `openForStudent()` — sehingga siswa melihat ujian yang jadwalnya belum
+>    dibuka. Pola yang sama sudah dipakai `ClassTagService::filterExams()`.
+>
+> 5. **Dasbor ikut, bukan cuma daftar.** Kartu "Ujian Tersedia" memakai
+>    angka dari query yang sama. Kalau hanya daftar yang disaring, angka di
+>    dasbor lebih besar dari jumlah ujian yang benar-benar bisa dibuka, dan
+>    siswa tidak pernah menemukan di mana angka itu salah.
+>
+> **Verifikasi non-vacuous.** Tiga call site disabotase satu per satu dan
+> test yang tepat gagal setiap kali (daftar → `ujian kelas lain tidak
+> muncul`, policy → `token ujian kelas lain ditolak`, dasbor → `kartu ujian
+> tersedia`), lalu dikembalikan. Sabotase keempat mengganti penyaringan
+> query dengan `isForStudent()` per baris: N+1 naik dari 1 ke **12 query**
+> dan test penaganya menangkapnya.
+>
+> **Nol perubahan pada:** skema tabel, migration, `prd.md`,
+> `DESIGN_SYSTEM.md`, `.env`, scoring, `ExamSessionService`, dan seluruh
+> logika pencatatan pelanggaran.
+
+### Catatan Teknis № 59 — Impor `.xlsx` (8.3 Tahap 2): pengecualian stack, dan janji yang ternyata hanya setengah benar
+> (2026-10-06)
+
+> **Pengecualian aturan stack diberikan pemilik proyek**, jadi
+> `phpoffice/phpspreadsheet` ^5.10 masuk ke `composer.json`. Catatan ini
+> mencatat kenapa library itu dipilih, kenapa `ext-gd` diaktifkan, dan
+> bagaimana janji "cukup satu kelas parser" ternyata hanya setengah benar.
+>
+> **1. `phpspreadsheet`, bukan `maatwebsite/excel`.** Aplikasi ini hanya
+> MEMBACA berkas impor; tidak pernah menulis laporan ke Excel. Tapi
+> `maatwebsite/excel` membungkus `phpspreadsheet` dan menambah lapisan
+> facade, konfigurasi, cache, dan ketergantungan sendiri -- semuanya untuk
+> kapabilitas yang tidak dipakai. Memasangnya hanya menambah tempat bug
+> bisa muncul.
+>
+> **2. `ext-gd` diaktifkan di `php.ini`, dan itu dicatat JUJUR di
+> `composer.json`.** Alternatifnya `--ignore-platform-req=ext-gd`, tetapi itu
+> membuat install gagal diam-diam di mesin tanpa GD dengan pesan yang
+> menyesatkan. `ext-gd: *` di `require` membuat `composer install` menolak
+> jalan sambil menyebut nama ekstensi yang kurang, dan `README.md` punya
+> bagian cara mengaktifkannya. Perubahan mesin ini ada di `C:\php\php.ini`
+> (`extension=gd`, sebelumnya dikomentari) dan **tidak ada di dalam repo**,
+> jadi langkah ini harus diulang di tiap mesin.
+>
+> **3. Janji Tahap 1 ("cukup menambah satu kelas parser") SALAH SEBAGIAN.**
+>
+> Yang benar: **kedua Form Request nol perubahan.** Aturan `mimes` dan
+> pesannya membaca `extensions()` dari parser yang terikat di container, jadi
+> `MultiFormatBulkUserParser` otomatis memperluas cakupan tanpa satu baris
+> pun di Form Request.
+>
+> Yang tidak benar, karena **path upload di server tidak punya ekstensi**
+> (`/tmp/php1234`): parser tidak bisa tahu formatnya dari path, jadi `parse()`
+> harus menerima **ekstensi asli dari klien** (`?string $originalExtension`).
+> Akibatnya ikut berubah: `BulkUserImportService` (satu baris meneruskan
+> ekstensi), `AppServiceProvider` (ikatan parser jadi komposit),
+> `UserImportController` (`create()` + `templateXlsx()` baru),
+> `routes/web.php`, dan kedua halaman. Jadi **5 berkas, bukan 1**. Catatan ini
+> ditulis supaya tidak ada yang mencari "kenapa tidak cuma satu kelas".
+>
+> **4. Dua bug yang HANYA ketahuan karena ada test.** Keduanya sudah tertulis
+> di `XlsxUserParser` sebelum test pertama dibuat, dan tidak akan pernah
+> terlihat dari membaca kode:
+>
+>    (a) Blok `use` kehilangan awalan `PhpOffice\` (`use Spreadsheet;`,
+>        `use PhpSpreadsheet\IOFactory;`), jadi impor `.xlsx` gagal TOTAL dari
+>        percobaan pertama. Yang membuatnya berbahaya: `catch (Throwable)` di
+>        `load()` menangkap `Error` juga, lalu melaporkannya sebagai "simpan
+>        ulang dari Excel sebagai .xlsx" -- admin disuruh melakukan sesuatu
+>        yang tidak akan pernah memperbaiki masalahnya, sementara bug koding
+>        kita tidak pernah masuk log. Sekarang `catch (Exception)` saja.
+>        **Pelajaran: jangan tangkap `Throwable` di lapisan yang menulis
+>        pesan untuk pengguna.**
+>    (b) Deteksi header "baris pertama yang tidak kosong adalah header" --
+>        kebalikan persis dari klaim di docblock kelasnya, dan salah justru
+>        di kasus yang paling sering (baris judul di atas header). Diperbaiki
+>        dengan mencari baris yang cocok di minimal DUA nama kolom impor.
+>
+> **5. Verifikasi non-vacuous.** Yang disabotase lalu dikembalikan:
+> deteksi header (3 test gagal), batas baris, batas ukuran, penolakan `.xls`,
+> dan round-trip template. Ditolak atas alasan teknis: test batas ukuran
+> memakai berkas dummy, bukan workbook 2 MB sungguhan, karena workbook asli
+> menghabiskan 128 MB di suite penuh. Test yang bisa mati tergantung urutan
+> test sebelumnya adalah test yang salah, bukan bukti yang lebih kuat.
+>
+> **6. `.xls` lawas ditolak dengan pesan yang bisa ditindaklanjuti.** Pembaca
+> `.xls` tersedia di pustaka yang sama, tapi mengaktifkannya berarti
+> memelihara dua jalur format biner yang sangat berbeda. Pesannya menyuruh
+> admin membuka berkas di Excel lalu *Simpan ulang* sebagai `.xlsx`, atau
+> mengekspor ulang datanya sebagai CSV.
+>
+> **Nol perubahan pada:** skema tabel, migration, model lain, auth,
+> `UserProfileRules` (validasi tetap satu sumber), scoring, dan `.env`.
+
+### Catatan Teknis № 60 — Ganti kata sandi mandiri (8.6): penahanan sistem, dan empat jebakan yang hanya muncul saat dijalankan
+
+> **Satu kolom, satu middleware, dua halaman.** `users.must_change_password`
+> (boolean, `default(false)`), middleware `password.changed` yang membungkus
+> **seluruh** rute aplikasi, form `GET|PUT /account/password`, dan halaman
+> `GET /forgot-password`. Tidak ada email, tidak ada token reset, tidak ada
+> tabel baru.
+>
+> **1. `default(false)` adalah keputusan keamanan, bukan kenyamanan.**
+> Tiga alternatif ditolak: (a) `default(true)` + backfill memaksa seluruh
+> akun berjalan — termasuk akun demo di seeder — mengganti sandi pada
+> versi berikutnya, dan "kenapa sistem ini minta saya ganti sandi?" bukan
+> pesan yang bisa dijawab admin dengan benar; (b) menandai hanya baris
+> hasil impor butuh mengetahui asal-usul setiap baris, yang tidak
+> disimpan di mana pun (`BulkUserImportService` tidak menulis kolom
+> penanda); (c) flag berbasis sesi hilang begitu server restart. Yang
+> dipilih: kolom melekat pada akun, dan hanya tiga jalur penulisan
+> `UserManagementService::create()`, `::resetPassword()`, dan
+> `BulkUserImportService::import()` yang mengangkatnya — satu titik,
+> tertutup bersamaan.
+>
+> **2. Middleware membungkus aplikasi, bukan menempel per rute.**
+> Strukturnya: `Route::middleware('auth')->group { logout, account/password,
+> Route::middleware('password.changed')->group { …seluruh aplikasi… } }`.
+> Konsekuensinya rute baru di masa depan **otomatis** terkunci tanpa harus
+> diingat-ingat. Keputusan yang paling gampang salah di sini adalah
+> menempatkan kedua rute `account/password` DI DALAM kelompok itu — ia akan
+> langsung menolak halaman form-nya sendiri. Allowlist di middleware
+> (`account.password.edit`, `account.password.update`, `logout`) tetap ada
+> karena middleware juga dipasang lewat `web`-equivalent pada jalur lain;
+> jangan pernah menambah `users.*` ke sana.
+>
+> **3. Balasan berbeda untuk dua tipe klien.** HTML → `redirect()` ke form
+> + flash `warning`. JSON (`$request->is('api/*')` **atau**
+> `$request->expectsJson()`) → `403` tanpa redirect, karena autosave /
+> heartbeat / tombol Kumpulkan memakai `fetch()` dan redirect yang diikuti
+> oleh `Response.json()` menghasilkan galat parsing yang tercatat di konsol
+> sebagai "simpan gagal" — akun terkunci akan terlihat seperti gangguan
+> autosave, bukan permintaan ganti sandi.
+>
+> **4. Mencegah tiga putaran redirect.** Tanpa pemeriksaan, rantainya:
+> login → `intended(beranda)` → `/` → beranda → middleware → form. Yang
+> diperbaiki: `LoginController` mengarah ke form **tanpa `intended()`**
+> saat flag aktif, dan rute `/` sendiri memeriksa flag lebih dulu (satu
+> redirect saja, satu flash yang tidak terbuang). `password.expired` tidak
+> dipakai karena `Illuminate\Session\Middleware\AuthenticateSession`
+> berada di bawah `password.changed` — memberi nama middleware yang sama
+> dengan milik Laravel adalah penghematan satu nama yang mahal harganya.
+>
+> **5. Form ganti sandi ada di luar penahanan, dan sengaja begitu.** Halaman
+> yang paling tidak mungkin disalahkan adalah yang selalu bekerja pada
+> `$request->user()`: tidak ada `users.id` di URL maupun body. `logout`
+> masuk allowlist untuk alasan yang sama — mengunci jalan keluar tidak
+> mengamankan apa pun, hanya membuat akun yang sandinya tidak diingat tidak
+> bisa keluar dengan rapi.
+>
+> **6. Empat jebakan yang hanya muncul saat dijalankan.** (a) **Model
+> hasil factory membaca `null`**, karena kolom itu tidak ikut di `INSERT`
+> dan model tidak di-refresh; `cast('boolean')` meneruskan `null` apa
+> adanya lalu melempar `TypeError` pada tipe kembalian `bool`. Diperbaiki
+> dua arah: factory menulis `must_change_password => false` (sama seperti
+> `is_active`), dan `User::mustChangePassword()` meng-cast `(bool)` dengan
+> komentar yang menjelaskan alasannya. (b) **`{session}` di rute ujian
+> menemui 404 sebelum middleware bicara** — `SubstituteBindings` ada di
+> daftar prioritas Laravel sehingga berjalan lebih dulu; test JSON dipindah
+> ke `student.dashboard` sebagai perwakilannya, bukan membuat sesi ujian
+> lengkap hanya untuk satu asersi. (c) **Dua `<form>` bersarang** di dalam
+> satu `<x-card>` — peramban membuang bentuk dalam bentuk, jadi tombol
+> Keluar dipindah ke luar `<form>` utama setelah `</form>`. (d) **`↩`
+> typo**: `Edit` menyisipkan `// end password.changed` sebagai penanda
+> sementara; penanda itu harus dihapus, bukan ditinggalkan di file rute.
+>
+> **7. Flash `warning` tidak pernah tercapai sebelum 8.6.** `Toast.warning`
+> sudah ada di `toast.js` sejak lama, tapi `app.js`, `app.blade.php`, dan
+> `guest.blade.php` hanya mengenal `success`/`error`/`info` — jadi
+> `->with('warning', …)` jatuh ke cabang `else` dan tampil sebagai info
+> biru. Ketiganya ditambahkan; tanpa perbaikan ini banner "wajib ganti
+> sandi" akan tampil sebagai pesan netral.
+>
+> **8. Sidebar menyembunyikan menu yang pasti ditolak.** Saat flag aktif,
+> hanya grup **AKUN** (Ganti Kata Sandi) dan Log Out yang tampil. Ini
+> konsistensi tampilan, bukan pertahanan: middleware sudah menolak
+> halaman-halaman itu, dan menampilkan tautannya hanya menyiapkan
+> pengguna untuk dipantulkan satu per satu. Identitas pengguna di topbar
+> ikut menjadi tautan ke halaman yang sama sebagai pintu kedua yang tidak
+> bergantung pada sidebar (topbar hilang di bawah `sm`, sidebar hilang
+> saat drawer tertutup).
+>
+> **9. Rate limit per-pengguna, bukan per-IP.** `account-password`,
+> 10/menit. Satu lab komputer sekolah berbagi satu IP; batas per-IP akan
+> membuat sekelompok siswa yang bergantian mengganti sandi saling
+> menjatuhkan. Yang ditahan bukan orang asing (validasi
+> `current_password` sudah menahannya), melainkan seseorang yang **sudah**
+> masuk akunnya dan sedang menebak-nebak sandi temannya.
+>
+> **10. Test lama yang berubah: SATU.**
+> `ExamEntryTest::test_sidebar_siswa_memuat_link_menu_ke_daftar_ujian`
+> menuntut daftar entri yang persis `['Dasbor', 'Ujian']`, kini
+> `['Dasbor', 'Ujian', 'Ganti Kata Sandi']`. Ia sengaja **diperbarui,
+> bukan disaring** — mengeluarkan entri baru lewat `array_slice` akan
+> membuat test ini kehilangan sebagian besar nilainya. Test regresi
+> intinya (entri "Ujian" harus ada, href-nya persis) tetap terjaga,
+> dan `assertSame`-nya tetap menolak entri tak terduga berikutnya.
+>
+> **11. Verifikasi.** `php artisan test` **517 hijau / 1988 assertion**
+> (17 test baru: 11 `ChangePasswordTest`, 5 `ForgotPasswordTest`, 1
+> `UserBulkImportTest`); `vendor/bin/pint --test` 166 file bersih;
+> `npm run build` sukses.
+
+### Catatan Teknis № 61 — Kapasitas impor massal 500 → 5.000 baris (8.3): empat jebakan yang hanya muncul di skala
+
+> **Konteks.** Batas `MAX_ROWS = 500` / `MAX_KILOBYTES = 2048` menolak berkas
+> siswa sekolah menengah yang sah. Perluasan ke 5.000 baris memakai Opsi B
+> (target ±5.000 baris; php.ini di server boleh diubah; pratinjau boleh
+> dipaginasi + filter). Empat jebakan berikut **tidak muncul di 500 baris**
+> dan tiga di antaranya baru ketahuan saat test 5.000 baris dijalankan —
+> persis pola Catatan Teknis № 59: "tidak akan pernah ketahuan tanpa test".
+
+> **1. Hash per baris = ±50 menit untuk 5.000 baris.** Di `BCRYPT_ROUNDS=12`
+> satu `Hash::make()` terukur ±597 ms. Yang lama meng-hash per baris lewat cast
+> `hashed` (500 baris ≈ ±5 menit); di 5.000 baris itu ±50 menit hashing murni.
+> Kini hash dijalankan **sekali per batch** di `BulkUserImportService::import()`
+> dan hasilnya diberikan ke `create()`. Cast `hashed` mempertahankan nilai yang
+> sudah ter-hash selama `Hash::verifyConfiguration()` lolos (konfigurasi sama),
+> jadi tidak ada hash ganda. Test membuktikannya tanpa `Hash::check` per baris
+> (yang juga ±0,6 dtk/baris!): seluruh batch harus berbagi **satu string hash
+> yang sama** (`assertSame($first->password, $last->password)`), plus satu
+> `Hash::check` sebagai sampel.
+
+> **2. O(n²) memori karena `use ($seen)` by value.** Validasi per baris
+> membangun Validator dengan aturan unik yang mengecek array identifier
+> (`$seen`). Closure menangkapnya **by value**, jadi baris ke-N menyalin array
+> berisi N identifier: total = 1+2+…+5000 ≈ 12,5 juta entri ≈ ±750 MB →
+> "Allowed memory size of 134217728 bytes exhausted" di `preview()`. Perbaikan:
+> `use (&$seen)` (referensi) — aman karena validasi selalu **sinkron** (dipicu
+> `errors()->messages()`), dan identifier baris saat ini didaftarkan *setelah*
+> validasinya sendiri, jadi semantik "satu baris tidak menandai dirinya
+> duplikat" tidak berubah.
+
+> **3. `max_input_vars=1000` membatasi pilihan baris.** 5.000 checkbox
+> `rows[]` = 5.000 variabel POST; PHP diam-diam membuang sisanya → impor
+> terpotong tanpa pesan. Solusi: pilihan dikirim sebagai **satu** field
+> `rows_compact="2-4,10,12-15"` (rentang), diserialisasi `import.js` dari
+> seleksi lintas halaman (`sessionStorage`, kunci = token pratinjau acak),
+> di-ekspansi + digabung dengan `rows[]` di
+> `ImportUserStoreRequest::prepareForValidation()` (guard: format regex,
+> ekspansi berhenti di `MAX_ROWS+1` sehingga `"1-1000000000"` tidak pernah
+> mengalokasikan satu miliar entri, total gabungan ≤ `MAX_ROWS`). Tanpa JS
+> formulir tetap bekerja per halaman. Sebagai lapisan kedua, aturan `rows`
+> diberi `max:MAX_ROWS`.
+
+> **4. `.xlsx` 5.000 baris meledakkan memori *sebelum* kode kita berjalan.**
+> `PhpSpreadsheet` memuat **seluruh** workbook ke memori. Dua-pass
+> `ChunkReadFilter` di `XlsxUserParser`: pass 1 membaca `1..1000` untuk
+> menemukan baris header; pass 2 membaca `1..(header + MAX_ROWS + 1)` —
+> jendela ini menjamin baris ke-`MAX_ROWS + 1` selalu ikut terbaca, jadi
+> berkas yang melebihi batas tetap **ditolak, bukan terpotong senyap**.
+> `setReadDataOnly(true)` memangkas memori dengan membuang gaya sel. Fail-safe:
+> kalau pass 2 menemukan baris header berbeda dari pass 1 (berkas dengan
+> >1000 baris judul yang tidak realistis), berkas ditolak dengan pesan jujur —
+> tidak ada jalur pemotongan senyap.
+
+> **Paginasi + filter (server).** Halaman pratinjau menampilkan 100 baris
+> (`$paginator->links()` bawaan, konsisten dengan 5 halaman lain). Filter
+> `status=all|error|valid` dan `search` (nama/NIS) dijalankan di **server**
+> atas daftar baris utuh di session, jadi tidak ada JavaScript yang bisa
+> direkayasa. Angka statistik di kartu ringkasan tetap dihitung dari seluruh
+> pratinjau, bukan halaman aktif.
+
+> **Server (di luar repo, wajib diterapkan manual).** php.ini:
+> `upload_max_filesize=8M`, `post_max_size=16M`, `memory_limit=512M`,
+> `max_execution_time=120`. `max_input_vars` **tidak perlu** diubah berkat
+> `rows_compact`. Kalau memakai nginx: `client_max_body_size 16m`. `.env`
+> tidak disentuh.
+
+> **Verifikasi.** `php artisan test` **526 hijau / 2054 assertion** (9 test
+> baru: 5000 end-to-end incl. bukti hash-once, 5001 ditolak saat parse,
+> `rows_compact` pilih-tertentu/rentang/gabung/format rusak/melebihi batas,
+> paginasi 3 halaman, filter status + pencarian); `vendor/bin/pint --test`
+> 166 file bersih; `npm run build` sukses. Test batas `.xlsx` ikut naik ke
+> 5000/5001 baris (membaca konstanta) dan lulus lewat reader dua-pass.
+
+> **Smoke test HTTP browser-setara (2026-10-06): 29/29 PASS.** Karena
+> `tools.browser.*` butuh OpenCode Desktop (tidak tersambung), skenario
+> A–H dijalankan lewat skrip PHP + cURL (`smoke.php`, cookie jar + CSRF):
+> A) login `admin`; B) unggah CSV 5.000 → pratinjau 5000/5000/0; C) paginasi
+> hal 1/2/50/51 (=baris 2-101, 102-201, 4902-5001, halaman di luar batas
+> dipatok); E) simpan semua via `rows_compact=2-5001` → flash 5.000 akun,
+> DB 5000 user + bukti hash-once + `must_change_password`, pratinjau dibuang
+> setelah simpan; D) seleksi lintas halaman `2-4,5000-5001` → 5 akun
+> (906001-906003, 910999, 911000), plus tolak format `1-5`/`4-2` dan
+> overflow `2-5002`; F) file 1 baris rusak → filter `status=error|valid` +
+> `search` nama/NIS + baris rusak terpilih ditolak server; G) 5.001 baris
+> ditolak; H) 5 MB ditolak "Ukuran berkas maksimal 4 MB". Satu kegagalan
+> awal (H) ternyata **masalah lingkungan, bukan kode**: ada dua instance
+> `php artisan serve` yang masih hidup — instance lama (sebelum php.ini
+> diubah ke 8M) tetap memegang port 8000 sehingga upload 5 MB ditolak PHP
+> dengan pesan default "The file failed to upload." Setelah instance lama
+> dimatikan dan server dinyalakan ulang, H lolos. User uji (5.005) dihapus
+> terarah dari DB setelah smoke — tidak perlu `migrate:fresh --seed`.
+
+## 1B0 - Migrasi UI ke `DESIGN_SYSTEM.md` (Sub-tahap, Selesai)
 
 > **Nol perubahan backend:** tidak ada migration, model, controller, route,
 > auth, validasi, `ExamSessionService`, parser Word, scoring, atau `.env`.
@@ -1470,7 +2658,8 @@ setiap akhir ronde verifikasi, agar ronde berikutnya mulai dari nol.
 > **Verifikasi end-to-end** (dev server + `curl.exe`, parse `<nav>`):
 > siswa di `/student/dashboard` → menu `Dasbor · Ujian`, aktif `Dasbor`;
 > di `/student/exams` → aktif `Ujian`. Guru di `/exams` → 5 menu tetap utuh
-> (`Dasbor, Mata Pelajaran, Bank Soal, Kelola Ujian, Rekap & Pelanggaran`),
+> (`Dasbor, Mata Pelajaran, Bank Soal, Kelola Ujian, Rekap Nilai,
+> Monitoring Pelanggaran`),
 > aktif `Kelola Ujian`. Nol perubahan pada database.
 >
 > **File berubah:** `resources/views/partials/sidebar.blade.php`,
@@ -1736,6 +2925,147 @@ setiap akhir ronde verifikasi, agar ronde berikutnya mulai dari nol.
 > skema tabel, UI/Blade. Perilaku parser untuk dokumen valid tidak berubah.
 > ✅ **29 test `QuestionImportTest` / 178 assertion hijau**, `composer validate`
 > bersih, `pint` bersih. Tidak ada kontrak DOM/string yang diubah.
+
+## 2D — Penandaan Kelas (Sub-tahap, Selesai — 2026-10-04)
+
+> Cakupan: item **4.6** — melengkapi baris PRD § 2D "*Kategorisasi: Fitur
+> pencarian dan pengelompokan berdasarkan Mata Pelajaran, Kelas, atau Bab*".
+> Mapel dan Bab sudah ada sebagai filter; **Kelas belum ada sama sekali**.
+> ✅ **345 test Laravel / 1358 assertion hijau** (×3 berturut-turut),
+> `pint --test` 121 file bersih, `npm run build` OK, `view:cache` kompilasi
+> semua Blade, 9/9 cek tulis di MySQL asli (transaksi di-rollback, data dev
+> utuh).
+> **Nol perubahan pada:** `prd.md`, `DESIGN_SYSTEM.md`, `.env`, tabel
+> `users`, import Word, rekap nilai, logika penilaian, dan keamanan ruang
+> ujian.
+
+### Keputusan yang mengikat (dipilih bersama, bukan default teknis)
+
+1. **Pivot terpisah untuk Bank Soal dan Ujian.** `question_classes` dan
+   `exam_classes`. Keduanya label teks bebas, satu kosakata dengan
+   `users.class_name` (`X-A`, `X-B`), **tanpa tabel master kelas** — tidak
+   ada layar "Kelola Kelas", tidak ada FK, tidak ada admin data kelas yang
+   harus diisi sekolah lebih dulu.
+2. **Kelas ujian bukan turunan dari kelas soal-soalnya.** Ujian punya
+   penandaan sendiri. Alasannya operasional: satu paket soal bisa dipakai
+   untuk beberapa kelas, dan sebaliknya satu kelas bisa memakai paket yang
+   berbeda tiap ujian. Menurunkan kelas dari soal memaksa guru memakai ulang
+   paket yang isinya salah sasaran.
+3. **Normalisasi saat tulis:** `trim` + rapatkan spasi dalam + **huruf
+   besar**, lalu buang duplikat dan urutkan. Huruf besar adalah bagian dari
+   aturan, bukan kosmetik: tanpa itu `x-a` dan `X-A` menjadi dua kelas
+   berbeda, `?class=X-A` hanya menemukan salah satunya, dan guru tidak punya
+   cara untuk tahu yang mana yang salah.
+4. **Nol kelas = berlaku untuk semua kelas.** Tidak ada backfill baris lama;
+   seluruh data yang ada sebelum 2D otomatis berlaku untuk semua kelas. Ini
+   membuat fitur ini bisa dipasang tanpa mengubah data yang sudah dipakai.
+5. **Kolom KELAS tersendiri** di kedua tabel daftar, bukan digabung ke sel
+   pertama — supaya bisa disalin/difilter sendiri dan tidak berdesakan dengan
+   judul.
+6. **Kolom kosong ditampilkan "Semua kelas"** (`text-secondary`), bukan
+   tetap kosong, supaya guru bisa membedakan "berlaku untuk semua kelas"
+   dari "belum diisi".
+7. **Kelas tujuan ujian terkunci begitu ujian punya sesi siswa**, sama
+   seperti jadwal dan paket soal yang sudah terkunci di 2B. Menukar kelas
+   setelah nilai keluar membuat rekap nilai ujian itu menyesatkan.
+
+### Bentuk input
+
+Dua sumber, sengaja dipisah: checkbox untuk label yang sudah dikenal
+(`class_names[]`) dan satu field teks dipisah koma (`new_classes`) untuk
+label baru. Keduanya digabung server-side di `ClassTagService::rawLabels()`.
+Kalau hanya checkbox yang diproses, kelas yang baru diketik guru hilang
+begitu form disubmit — jadi bukan sekadar "`$request->input('class_names')`".
+
+Daftar label yang sudah dikenal dihitung on-the-fly setiap render:
+`distinct users.class_name` ∪ `distinct question_classes.class_name` ∪
+`distinct exam_classes.class_name`. Tidak ada cache, tidak ada tabel master,
+dan label yang sekali dipakai guru langsung tersedia sebagai checkbox di
+form berikutnya.
+
+### Tiga jebakan yang harus dicatat
+
+1. **`belongsToMany` tidak bisa dipakai untuk kedua pivot ini.** Ia menuntut
+   pivot menyimpan kunci model terkait dan membangun join berdasarkan
+   asumsi itu, sehingga hasilnya
+   `inner join question_classes on questions.id = question_classes.class_name`
+   —kolom teks terbaca sebagai kunci. Gejalanya lebih buruk dari error:
+   `sync()` tetap menulis baris yang **terlihat masuk akal**, sementara
+   setiap pembacaan mengembalikan nol baris. Dipakai pivot model +
+   `HasMany`, sama seperti `ExamQuestion` yang sudah ada di 2B.
+2. **Filter kelas harus menyertakan baris tanpa tag.** `whereHas` polos
+   menyembunyikan soal/ujian yang berlaku untuk semua kelas, padahal tabel
+   menampilkan label "Semua kelas" tepat di baris itu. Dua pernyataan yang
+   saling meniadakan di layar yang sama. Semantiknya dikunci di
+   `whereHas(...)->orWhereDoesntHave('classTags')` di dalam satu closure
+   `where`, dan hal yang sama diulang untuk filter klien di
+   `resources/js/exams/form.js`.
+3. **`category` tidak boleh dipakai ulang sebagai kelas.** Kolom itu berisi
+   Bab/Materi dan dibaca `WordQuestionParser` saat import Word. Menimpanya
+   berarti import diam-diam salah tempat.
+
+### Bug lama yang ditemukan oleh test fitur ini
+
+`QuestionBankService::create()`/`update()` membaca `$validated['category']`
+tanpa penjaga. Aturan `nullable` membuat kunci itu **hilang dari
+`validated()`** saat tidak dikirim sama sekali (bukan bernilai `null`), jadi
+payload apa pun yang tidak menyertakan kategori menghasilkan 500
+*"Undefined array key"*. Form selalu mengirimnya, jadi tidak pernah terlihat
+sebelum ini. Diperbaiki dengan `?? null` di kedua tempat.
+
+### Yang dibuat / diubah
+
+**Baru**
+- `database/migrations/2026_10_04_000001_create_class_tag_pivot_tables.php`
+- `app/Support/ClassLabel.php` — normalisasi murni, tanpa I/O
+- `app/Services/ClassTagService.php` — satu-satunya penulis pivot
+- `app/Models/QuestionClass.php`, `app/Models/ExamClass.php`
+- `resources/views/components/class-picker.blade.php` — form (dipakai dua form)
+- `resources/views/components/class-tags.blade.php` — sel tabel (dipakai dua tabel)
+- `tests/Unit/ClassLabelTest.php`, `tests/Feature/Question/QuestionClassTagTest.php`,
+  `tests/Feature/Exam/ExamClassTagTest.php`
+
+**Diubah**
+- `app/Models/Question.php`, `app/Models/Exam.php` — relasi `classTags()`
+- `app/Http/Controllers/QuestionController.php`, `ExamController.php` —
+  `?class=` filter, `with('classTags')`, data untuk picker
+- `app/Services/QuestionBankService.php`, `ExamManagementService.php` —
+  `syncClasses()` di samping `syncQuestions()`, **di dalam** blok
+  `if (! $locked)`
+- `app/Services/QuestionBankService.php` — perbaikan `?? null` di atas
+- `app/Http/Requests/Question/StoreQuestionRequest.php` (diwarisi
+  `UpdateQuestionRequest`), `Exam/StoreExamRequest.php`,
+  `Exam/UpdateExamRequest.php` — validasi + kunci kelas saat sesi ada
+- `resources/views/questions/index.blade.php`, `form.blade.php`,
+  `exams/index.blade.php`, `form.blade.php`
+- `resources/js/exams/form.js`
+
+### Catatan harness
+
+- **N+1 diuji per tabel pivot, bukan total query.** `ExamPolicy::delete()`
+  memanggil `$exam->sessions()->doesntExist()` per baris daftar ujian — itu
+  **N+1 lama yang sudah ada sebelum 2D**, bukan hasil fitur ini, dan sengaja
+  tidak disentuh di sini (di luar cakupan; ~15 query per halaman daftar
+  ujian). Menguji total query akan gagal karena alasan yang salah. Tes 2D
+  justru menghitung hanya query yang menyentuh `question_classes` /
+  `exam_classes`: harus tetap 2 (1 eager load + 1 daftar label) berapa pun
+  jumlah barisnya. Tanpa `with('classTags')` angkanya jadi 16.
+- **Kunci kelas di `UpdateExamRequest::after()` membandingkan label yang
+  terkirim dengan label yang tersimpan**, bukan sekadar "apakah field ini
+  terisi". Form terkunci tidak mengirim field kelas sama sekali (hanya
+  badge), jadi kalau kuncinya berbasis "terisi", perubahan judul yang biasa
+  tidak akan pernah bisa disimpan.
+
+### Masih terbuka (tidak disentuh di 2D)
+
+- Impor Word belum bisa menulis penandaan kelas sekaligus (harus diubah
+  manual setelah impor). `WordQuestionParser` sengaja tidak disentuh.
+- ~~Filter kelas tidak membatasi sesi siswa yang boleh masuk ujian~~ —
+  **DIBATALKAN 2026-10-06.** Catatan ini diubah karena terbukti salah:
+  penargetan kelas sekarang ditegakkan di daftar siswa DAN di gerbang
+  token. Lihat **Catatan Teknis № 58**.
+- **N+1 `ExamPolicy::delete()`** di daftar ujian (lihat Catatan Teknis).
+
 
 ## 3A — Auto-Grading & Nilai Sesi (Sub-tahap, Selesai — 2026-09-29)
 
@@ -2136,3 +3466,920 @@ mengunduh. Belum dikerjakan karena koma sudah disepakati.
 `app/Services/ReportService.php` (delimiter + `escape` + docblock) ·
 `tests/Feature/Exam/ExamReportTest.php` (`csvBaris()` + 3 test guardrail) ·
 `tests/Feature/Exam/StudentScoreVisibilityTest.php` (assertion rapuh).
+
+---
+
+## Ronde A — Perbaikan Bug, N+1, dan Dead Code (Selesai - 2026-10-04)
+
+Ronde ini bukan fitur baru. Semua item yang dikerjakan di sini sudah
+"selesai" di tasklist, tapi implementasinya masih cacat di satu titik. Yang
+memicu ronde ini adalah catatan di bagian `## 2B - Kelola Ujian` yang sudah
+menandai sendiri lima item sebagai layak dikerjakan ulang dalam ronde
+tersendiri. Tiga di antaranya sudah diselesaikan di ronde ini.
+
+### A1 — Ruang ujian merender teks soal sebagai tag mentah
+
+Dari 7 situs render `question.text` di aplikasi, **6 sudah benar** dan 1
+tidak: `resources/views/exam/room.blade.php` memakai `{{ $question?->text }}`
+sedangkan 5 situs lain memakai pagar kedua:
+
+```blade
+{!! \App\Support\HtmlSanitizer::display($question->text) !!}
+```
+
+Konsekuensinya: setiap soal berformat (dari editor Bank Soal maupun import
+Word) tampil ke siswa sebagai teks literal — `&lt;b&gt;` — di halaman yang
+justru paling sering dipakai. Ini temuan terburuk di ronde ini karena tidak
+menampakkan dirinya di kode mana pun; hanya terlihat setelah seluruh situs
+render dibandingkan satu per satu.
+
+Yang perlu dibuktikan sebelum dan sesudah perubahan:
+
+1. **Pagar pertama sudah ada di jalur tulis**, jadi `display()` (yang
+   memanggil `sanitize()`) bersifat **idempoten** untuk data yang ditulis
+   lewat aplikasi: pemangkasan spasi, `trim`, dan batas 5000 karakter sudah
+   diterapkan saat menyimpan. Diuji langsung — `a < b`, `5 < 10`, `c>d`, dan
+   `2 <sup>3</sup>` semuanya lolos apa adanya, dan `sanitize(display(x)) ==
+   sanitize(x)`. Jadi **tidak ada regresi whitespace untuk soal matematika**.
+2. **Markup yang diizinkan** (`<p>`, `<strong>`, `<b>`, `<ul>`, `<li>`)
+   sekarang ter-render sebagai format.
+3. **Markup yang dilarang** (`<script>`, `<img onerror=…>`) dibuang beserta
+   isinya — lebih baik daripada ditampilkan sebagai teks, karena isi
+   berbahaya tidak lagi muncul di layar siswa sama sekali.
+4. `<textarea>` di `questions/form.blade.php:97` **sengaja** tetap `{{ }}`:
+   guru harus melihat markup mentah supaya bisa mengeditnya. Ini satu-satunya
+   pengecualian yang sah, dan dikecualikan secara eksplisit di test.
+
+Catatan penting: test lama `ExamEntryTest::test_ruang_ujian_menampilkan_teks_soal_ter_escape`
+sebenarnya **mengunci perilaku `{{ }}` secara sengaja**. Test itu ditulis untuk
+membuktikan keamanan XSS (tidak ada `<script>` yang bisa dieksekusi), dan
+assert keduaCS-nya sekaligus mengunci *cara* Pencapatannya. Assertion
+keamanannya tetap berlaku; assertion cara-nya yang sekarang berubah, karena
+`'&lt;script&gt;'` muncul di halaman berarti konten berbahaya justru dibiarkan
+terlihat oleh siswa. Test diganti, bukan dihapus, dan sekarang menguji
+kontrak yang lebih kuat.
+
+### A1b — Teks soal di Bank Soal dibungkus `<p>`
+
+Tertangkap oleh aturan yang sama. `questions/index.blade.php:114` memakai
+`<p>` sebagai pembungkus, padahal `HtmlSanitizer::ALLOWED_TAGS` **mengizinkan
+tag `<p>`**. Peramban menutup `<p>` luar lebih dulu saat menemukan `<p>` dalam
+(aturan HTML "a `p` start tag in body" ketika ada `p` terbuka), sehingga
+`line-clamp-2` dan `max-w-md` pada elemen luar ikut mati dan sel tabel
+merembet. Diubah ke `<div>` — **kelas Tailwind tidak berubah satu pun**, dan
+karena preflight sudah menolahkan margin, `<p>` dan `<div>` identik secara
+visual.
+
+Ruang ujian (`exam/room.blade.php`) mendapat perlakuan yang sama pada ronde
+yang sama.
+
+### A2 — N+1 di halaman daftar ujian
+
+`ExamPolicy::delete()` memakai `$exam->sessions()->doesntExist()`, dan ability
+itu dipanggil `@can('delete', $exam)` **sekali per baris** di
+`resources/views/exams/index.blade.php`. Terukur **16 query `exam_sessions`
+untuk 15 ujian** (15 dari `@can` + 1 dari `withCount`).
+
+Diperbaiki dengan `withExists(['sessions as has_sessions'])` di
+`ExamController::index()`: subselect di SQL yang sama, **nol query tambahan
+dan nol baris tambahan**. Sengaja bukan `with('sessions')` — yang itu akan
+menarik seluruh baris sesi (ratusan untuk ujian 200 siswa) hanya untuk
+menjawab "ada atau tidak".
+
+`Exam::hasSessions()` memakai atribut itu kalau ada, dan jatuh ke
+`$this->sessions()->exists()` kalau tidak — halaman form ujian memeriksa satu
+model saja, jadi satu query di situ memang wajar.
+
+### A3 — `Exam::scopeVisible()` dead code
+
+Tidak dipanggil dari mana pun, dan **salah kalau dipanggil**: ia memfilter
+kolom `exams.status` yang basi, sementara sumber kebenaran status adalah
+jadwal (`ExamStatus::fromSchedule()`). Dihapus. Docblock di
+`ExamManagementService` yang merujuknya ikut diperbarui.
+
+### A4 — `ExamStatus::Draft` tidak pernah terjadi
+
+Case enum `Draft` tidak pernah di-assign di jalur mana pun, dan
+`ExamStatus::fromSchedule()` tidak pernah mengembalikannya. Yang membuat
+"kemungkinan" ini terlihat nyata:
+
+- **UI** — opsi filter "Draft" di daftar ujian yang **selalu mengembalikan 0
+  baris**. Menawarkan sesuatu yang mustahil terjadi lebih buruk daripada tidak
+  menawarkan apa-apa.
+- **Kode** — cabang `match` `"Draft" => ['neutral', 'Draft']` di
+  `exams/index.blade.php` dan cabang `ExamStatus::Draft->value` di
+  `applyStatusFilter()` sama-sama tak terjangkau.
+- **Database** — default kolom `exams.status` di migrasi asli adalah
+  `'draft'`, nilai yang setelah case ini dihapus menjadi **DI LUAR enum**.
+
+Poin terakhir itu yang menentukan. `exams.status` setelah A3+A4 jadi **kolom
+tulis saja** — tidak ada satu pun `where('status', …)` untuk tabel `exams` di
+seluruh aplikasi. Jadi menghapus case enum tanpa menyentuh default kolom
+bakal meninggalkan jebakan: begitu ada baris yang lahir tanpa menyet status
+(mis. `INSERT` mentah, atau seeder versi lama), `Exam::status` melempar
+`ValueError`.
+
+Semua jalur aplikasi sekarang memang menyet status — factory, seeder, dan
+`ExamManagementService` — jadi default itu belum pernah terpicu. **Tapi itu
+jebakan, bukan jaminan.** Diperbaiki migrasi
+`database/migrations/2026_10_04_000002_fix_exams_status_default.php`.
+
+Yang **tidak** disentuh: indeks `(status, start_time)` dibiarkan apa adanya
+membongkarnya tidak memberi manfaat apa pun sekarang.
+
+`down()` sengaja **tidak** mengembalikan default ke `'draft'`. `ExamStatus`
+adalah kode dan tidak ikut di-rollback, jadi memulihkan `'draft'` hanya
+membuka kembali `ValueError` yang sama dengan nilai yang tidak punya case
+sama sekali. Konsekuensinya siklus `migrate` → `migrate:rollback` →
+`migrate` tidak mengembalikan kolom ke keadaan semula; `up()` dibuat
+idempoten terhadap keadaan itu. Sudah diuji siklusnya di database dev.
+
+### A5 — `exams.status` kolom tulis-saja (**DOKUMENTASI SAJA, tidak diubah**)
+
+Catatan untuk ronde berikutnya, bukan pekerjaan ronde ini. Setelah A3+A4,
+kolom `exams.status` sudah tidak dibaca siapa pun. Dua opsi nanti:
+
+- **biarkan** — tidak berbahaya selama default-nya sudah tervalidasi (lihat
+  A4), dan nilainya berguna sebagai jejak audit "status saat disimpan".
+- **drop kolomnya** — hanya setelah memastikan tidak ada kebutuhan laporan
+  atau migrasi yang membacanya, karena menghapusnya butuh migrasi baru dan
+  keputusan ini belum diambil.
+
+Tidak diambil dalam ronde ini karena tidak ada alasan yang cukup kuat, dan
+karena termasuk perubahan skema yang tidak diminta.
+
+### Verifikasi
+
+| Yang dicek | Hasil |
+| --- | --- |
+| `phpunit` (3× berturut-turut) | 358 test / 1394 assertion hijau, konsisten |
+| `pint --test` | 123 file bersih |
+| `npm run build` | sukses, nol kelas baru |
+| `view:cache` | seluruh Blade kompilasi |
+| `php -l` tiap file PHP yang diubah | bersih |
+| Scan CJK/fullwidth/U+FFFD tiap file tersentuh | bersih |
+| Live HTTP — Bank Soal, Daftar Ujian, Form Ujian, Rekap (admin) | 200, artefak encoding 0 |
+| Live HTTP — **Ruang Ujian (siswa)** | 200, markup ter-render sebagai format, `&lt;strong&gt;` tidak ada |
+| Migrasi di database dev | default `'draft'` → `'scheduled'`, indeks utuh, **checksum seluruh baris dev identik sebelum/sesudah** |
+| Uji balik tiap test baru | test A1 gagal 4× saat bug dikembalikan; test A2 gagal dengan angka 16 |
+
+Catatan live HTTP: ruang ujian **belum pernah** di-render langsung sebelumnya
+di ronde ini, jadi ini pertama kali. Sesi siswa dibuat sementara lalu
+dihapus kembali, dan jadwal ujian #1 dipulihkan ke nilai aslinya — diverifikasi
+lewat checksum jumlah baris dan max id. `public/hot` tertinggal dari sesi
+`npm run dev` sebelumnya membuat halaman live menunjuk Vite `:5173` yang tidak
+berjalan, jadi verifikasi tampilan dilakukan lewat CSS build (seluruh kelas yang
+dipakai sudah ada, nol kelas baru) — bukan lewat browser.
+
+### Catatan tersisa
+
+- **Test berbasis DOM untuk bersarang `<p>` tidak bisa dipercaya.** Sudah
+  ditulis lalu dibuang; alasannya di Catatan Teknis № 43.
+- **Kelas penandaan (2D) belum bisa ditulis oleh import Word.** Sudah
+  dicatat di 2D sebagai keputusan sadar, bukan kelalaian.
+- **`exams.status`** — lihat A5.
+
+### Berkas
+
+`app/Enums/ExamStatus.php` (hapus case Draft) ·
+`app/Models/Exam.php` (hapus `scopeVisible`, tambah `hasSessions`) ·
+`app/Policies/ExamPolicy.php` (`delete()`) ·
+`app/Http/Controllers/ExamController.php` (`withExists`, filter status, `$locked`) ·
+`app/Services/ExamManagementService.php` (komentar) ·
+`app/Services/WordQuestionParser.php` (docblock `joinParagraphs`) ·
+`resources/views/exam/room.blade.php` (A1) ·
+`resources/views/questions/index.blade.php` (A1b) ·
+`resources/views/exams/index.blade.php` (A4) ·
+`database/migrations/2026_10_04_000002_fix_exams_status_default.php` (baru) ·
+`tests/Feature/QuestionTextRenderContractTest.php` (baru) ·
+`tests/Feature/Exam/ExamCrudTest.php` (3 test A2/A4) ·
+`tests/Feature/Exam/ExamEntryTest.php` (kontrak A1 diperbarui).
+
+---
+
+## Ronde B - Laporan Pelanggaran (8.2) (Selesai - 2026-10-04)
+
+Item tunggal. Berbeda dari Ronde A, ronde ini menambah fitur, bukan
+memperbaiki. Yang menambah bobotnya: item ini adalah pemakai pertama dari
+tabel `violations` sebagai sumber laporan, dan tabel itu sampai sekarang
+hanya ditulis, belum pernah dibaca untuk ditampilkan.
+
+### B1 - Angka laporan dihitung ulang dari log, bukan dari counter
+
+`exam_sessions.violation_count` kelihatan seperti sumber yang benar dan
+memang dipakai 3B. Ia tidak bisa dipakai. `logViolation()` menaikkan
+counter pada instance model di memori lalu `save()`, jadi dua request yang
+datang bersamaan untuk sesi yang sama masing-masing membaca counter lama,
+masing-masing menambah satu, dan masing-masing menulis hasil yang sama.
+Satu kejadian hilang dari counter; keduanya ada di log. Laporan yang
+membaca counter akan menampilkan angka yang terlalu kecil dan tidak akan
+pernah bisa dijelaskan.
+
+Akibatnya `ViolationReportService` menghitung ulang dari `violations`
+dengan `whereIn('violation_type', ViolationType::countedValues())`, dan
+`showSession()` melakukan hal yang sama. Keduanya sengaja dikunci test yang
+sama: `test_angka_drilldown_sama_dengan_laporan()`.
+
+Yang perlu dibuktikan adalah bahwa kedua halaman itu tidak bisa berbeda
+kabar, jadi angka yang sama harus muncul di keduanya untuk sesi yang sama. `violation_count` yang sengaja dibuat salah (`forceFill` 99 pada
+session yang log-nya berisi 3) diuji untuk memastikan keduanya mengabaikan
+kolom itu.
+
+### B2 - Dua jebakan LIKE yang lolos dari test hijau
+
+Keduanya ketahuan saat menulis test 8.2, bukan saat membaca kode. Keduanya
+juga punya sifat yang sama: halaman tetap 200, tidak ada error, dan
+datanya justru **lebih banyak** dari yang seharusnya. Detailnya di Catatan
+Teknis № 48.
+
+`whereHas('user', fn ($u) => $u->orWhere(...)->orWhere(...))` menyambungkan
+pencarian dengan boolean `or` ke `user_id = users.id` milik Eloquent, jadi
+subquery-nya selalu benar dan pencarian tidak pernah memfilter apa pun.
+Di halaman ini itu berarti membocorkan nama siswa yang tidak seharusnya
+tampil, jadi diperlakukan sebagai bug otorisasi.
+
+`likePattern()` men-escape `%` dan `_`, tapi MariaDB memakai `\` sebagai
+escape bawaan sedangkan SQLite tidak punya escape bawaan sama sekali.
+Hasil benar di produksi dan salah di test. Diperbaiki dengan klausa
+`ESCAPE ?` eksplisit di setiap query.
+
+Cara membuktikannya ada di `test_pencarian_mengescape_wildcard_like()`:
+karena test memakai nama yang benar-benar memuat `%`, hasil yang benar
+("cocok satu orang") bisa dibedakan dari hasil salah ("cocok semua orang").
+Versi pertama test memakai nama tanpa `%`, jadi dua hasilnya identik dan
+test itu tidak membuktikan apa pun.
+
+### B3 - Filter GET: dibuang + diperingatkan, bukan ditolak
+
+Form filter di URL yang harus bisa dibagikan tidak bisa membalas 422. Tapi
+juga tidak boleh diam-diam berubah jadi "semua", karena itu menampilkan
+lebih banyak data dari yang diminta. `ViolationReportRequest` membuang nilai
+yang tidak dikenal, mencatatnya di `droppedFilters()`, dan Blade
+menampilkan peringatan berisi nama filter yang diabaikan. `exam` justru
+sengaja tidak divalidasi `exists` (Catatan Teknis № 47).
+
+`q` dibaca lewat `request()->query()` dan diteruskan ke Blade, bukan lewat
+`old()`. Alasannya teknis tapi nyata: `config/session.php` memakai
+`'serialization' => 'json'`, sementara driver session PHPUnit adalah
+`NullSessionHandler`, jadi data flash tidak pernah sampai ke request
+berikutnya. Test pun memakai query string, bukan `withSession()`.
+
+### B4 - "Visualisasi" tanpa grafik, dan tanpa role baru
+
+PRD § 2G menyebut laporan "dan visualisasi". `DESIGN_SYSTEM.md` § 12
+"Monitoring Ujian" menetapkan `x-stat` + tabel peserta dan tidak menyebut
+grafik, meter, atau diagram sama sekali. Dua opsi ada: menambah library chart
+(melanggar aturan stack dan, lebih penting, menambah bentuk visual yang
+tidak ada di design system), atau membaca kata "visualisasi" sebagai angka
+bersize besar plus persentase per jenis. Yang kedua dipilih, jadi
+`DESIGN_SYSTEM.md` **tidak perlu diubah** dan tidak ada komponen baru.
+
+PRD juga menyebut "pengawas" sebagai pemakai laporan. Role itu tidak ada di
+sistem dan tidak pernah disebut di `prd.md` sebagai role; menambahnya berarti
+satu paket role + permission + policy + halaman login tanpa perlu. Laporan
+dibuka untuk `admin` dan `guru`. Ini juga konsisten dengan temuan di
+Catatan Teknis № 49: halaman pengguna masih `coming-soon`, jadi belum ada
+bagian dari sistem ini yang jelas membutuhkan orang keempat.
+
+Sidebar "Pengawasan" yang dulu satu entri dengan wildcard `reports.*` dipecah
+dua: "Rekap Nilai" dan "Monitoring Pelanggaran", dengan active state
+persis-cocok, bukan wildcard. Wildcard dulu membuat halaman ini selalu terlihat
+aktif bersama rekap nilai.
+
+### B5 - Hook test yang ditambahkan ke komponen
+
+`x-stat` dapat atribut `data-stat-label` dan `data-stat-value`, dan `x-input`
+mendapat prop `value` opsional (`$value ?? old($name)`, jadi `old()` tetap
+menang untuk form yang me-redirect, dan nol perubahan untuk pemanggil
+yang ada). Keduanya dibutuhkan karena nama kartu dan jenis pelanggaran muncul
+lagi di teksripsi halaman, jadi `assertSee` tidak bisa tahu angka milik kartu
+mana. Hook yang sama sudah dipakai halaman rekap lewat `data-result-status`.
+
+### Catatan tersisa
+
+- **`data-rincian` ditambahkan pada `<table>` rincian**, bukan `<x-table>`.
+  Test membaca DOM, dan `x-table` bukan elemen HTML, jadi XPath tidak pernah
+  menemukannya. Baris pertama versi test memakai `//x-table[@data-rincian]`
+  dan mengembalikan array kosong tanpa gagal.
+- **`DOMElement` PHP tidak punya `querySelector()`.** Dua test versi pertama
+  memakainya; konversi ke `DOMXPath` yang benar. `DOMDocument` bawaan PHP
+  adalah parser HTML, bukan DOM HTML5 browser.
+- **Urutan seri pada rincian per jenis mengikuti urutan enum.** Pengurutan di
+  service stabil, jadi dua jenis dengan jumlah sama tidak bertukar posisi tiap
+  kali halaman di-refresh.
+- **8.3 dan 10.6 sudah diputuskan** (CSV dulu lalu `.xlsx`; Dusk untuk
+  browser sungguhan) setelah ronde ini ditutup. **Keduanya kini selesai**:
+  10.6 (item 10.6, Catatan Teknis № 50) dan 8.3 dua tahap (Catatan Teknis
+  № 53 & 59), termasuk hutang teknis yang harus diterima eksplisit.
+- **Fase 4 "2H Kelola Pengguna" dulu belum punya item** (Catatan Teknis
+  № 49). Kini **8.4 & 8.5 selesai** (lihat sub-tahap "## 8.4 — Kelola
+  Pengguna", "## 8.5 — CRUD Mata Pelajaran", dan Catatan Teknis № 51 & 52);
+  **8.3 selesai dua tahap** — Tahap 1 (CSV) 2026-10-05 (sub-tahap "## 8.3",
+  Catatan Teknis № 53) dan Tahap 2 (`.xlsx`/`.xlsm`) 2026-10-06 (sub-tahap
+  "## 8.3 Tahap 2", Catatan Teknis № 59); dan **10.7 responsivitas halaman
+  siswa selesai 2026-10-05** (item 10.7, Catatan Teknis № 57).
+  **Fase 4 kini tuntas seluruhnya.** Pengecualian aturan stack untuk
+  `phpoffice/phpspreadsheet` sudah diberikan pemilik proyek dan dipakai
+  sesuai Catatan Teknis № 59; perubahan lain yang menutup Fase 4 adalah
+  penargetan kelas untuk siswa (Catatan Teknis № 58).
+
+### Verifikasi
+
+**392 test / 1566 assertion hijau** (33 test `ViolationReportTest` baru + 1
+test `EnumTest` baru + 358 test lama), `vendor\bin\pint --test` 126 file
+bersih, `npm test` 24/24, `npm run build` sukses, `php artisan view:cache`
+bersih.
+
+Verifikasi live (dev server + `curl`/HTTP, sesi `admin`): `/reports/violations`
+200 dengan keempat kartu terisi (Total Pelanggaran 2, Sesi Bermasalah 1, Di
+Ambang Batas 0, Jenis Paling Sering 1), `data-rincian` dan `data-violation-row`
+ter-render, filter `q`/`type` bekerja dan isiannya bertahan di form, `?type=bogus`
+memunculkan peringatan "diabaikan" dengan status 200, `?exam=<id>-asing`
+menghasilkan laporan kosong tanpa peringatan, drilldown
+`/reports/sessions/32` menampilkan `Pelanggaran = 2 dihitung` dan daftar
+riwayat, dan aset Vite termuat dari `public/build/assets/app-B7IdbiVI.css`
+(`public/hot` sudah dihapus supaya halaman tidak lagi mencoba memanggil Vite
+dev server yang tidak jalan).
+
+### Berkas
+
+`app/Services/ViolationReportService.php` (baru) ·
+`app/Http/Requests/Report/ViolationReportRequest.php` (baru) ·
+`app/Enums/ViolationType.php` (`countedValues()` + docblock) ·
+`app/Http/Controllers/ReportController.php` (`violations()`, `showSession()`) ·
+`routes/web.php` (`reports/violations` didaftarkan sebelum `reports/{exam}`) ·
+`resources/views/reports/violations.blade.php` (baru) ·
+`resources/views/reports/session.blade.php` (angka dihitung ulang + kartu riwayat) ·
+`resources/views/reports/index.blade.php` (tombol pintasan) ·
+`resources/views/partials/sidebar.blade.php` (menu dipecah dua) ·
+`resources/views/components/stat.blade.php` (hook `data-stat-*`) ·
+`resources/views/components/input.blade.php` (prop `value` opsional) ·
+`tests/Feature/Exam/ViolationReportTest.php` (baru, 33 test) ·
+`tests/Unit/EnumTest.php` (1 test `countedValues()`) ·
+`tests/Feature/Exam/ExamReportTest.php` (helper `renderDrilldown()`) ·
+`tests/Feature/Exam/ExamEntryTest.php` (assertion sidebar) ·
+`tasklist.md`.
+
+## 8.4 — Kelola Pengguna (Sub-tahap, Selesai — 2026-10-04)
+
+> **Nol perubahan pada logika ujian, parser Word, scoring, atau `.env`.**
+> Satu migrasi aditif (`users.is_active`, default `true`) dan satu
+> penambahan validasi login. Tidak ada kolom yang diubah/dihapus.
+
+### Keputusan inti: nonaktifkan, bukan hapus
+
+`exam_sessions.user_id` memakai `cascadeOnDelete()`, jadi hard delete
+memusnahkan riwayat nilai & pelanggaran. Soft delete ditolak karena
+`session->user` menjadi null untuk baris ter-*trash* sehingga semua query
+laporan harus diubah ke `withTrashed()`. Dipilih kolom `is_active` boolean:
+baris tetap hidup, relasi tetap utuh, hanya login yang diblokir. Alasan
+lengkap di Catatan Teknis № 51.
+
+### Backend
+
+- **Migrasi** `2026_10_04_000003_add_is_active_to_users_table.php` —
+  `boolean('is_active')->default(true)->after('class_name')->index()`.
+  Default `true` supaya seluruh baris lama tetap aktif tanpa backfill.
+- **Model `User`** — `is_active` masuk `#[Fillable]`, cast `boolean`,
+  method `isActive()`. Factory dapat state `inactive()`.
+- **`LoginRequest::authenticate()`** — akun nonaktif ditolak setelah
+  kredensial benar, `Auth::logout()` mencabut sesi, pesan khusus.
+- **`UserPolicy`** — tambah `deactivate` (admin & bukan diri sendiri) dan
+  `activate` (admin saja); `resetPassword` sudah ada.
+- **`UserManagementService`** — create/update/resetPassword/deactivate/
+  activate; kelas hanya disimpan untuk siswa (`ClassLabel::normalize`),
+  peran lain `null`.
+- **`UserController`** (tipis) — index/create/store/edit/update/
+  editPassword/resetPassword/deactivate/activate. Index pakai eager
+  loading implisit (hanya tabel `users`), pencarian nama/NIS dengan
+  `LIKE`, filter peran & status, `paginate(15)->withQueryString()`.
+- **Form Requests** `User/StoreUserRequest`, `User/UpdateUserRequest`,
+  `User/ResetUserPasswordRequest` — `username` unik (di-`ignore` saat
+  update), `class_name` `required_if:role,siswa`, sandi `min:6 confirmed`.
+- **Routes** `users.*` menggantikan `Route::view(..., 'coming-soon')`;
+  "hapus" dipisah jadi `PUT {user}/deactivate` & `PUT {user}/activate`
+  (bukan `DELETE`).
+
+### Frontend (mengikuti DESIGN_SYSTEM.md)
+
+- `resources/views/users/index.blade.php` — 4 `x-stat`, form filter,
+  tabel dengan `x-badge` peran & status, aksi edit/reset/nonaktifkan.
+- `resources/views/users/form.blade.php` — mode tambah/ubah, sandi hanya
+  di mode tambah, field Kelas disembunyikan JS saat peran non-siswa.
+- `resources/views/users/password.blade.php` — reset sandi terpisah.
+- `resources/js/users/form.js` (entry Vite baru) — toggle field Kelas.
+- `dashboard/admin.blade.php` — 4 kartu placeholder diganti angka nyata
+  dari `DashboardController` (pengguna, mapel, ujian berjalan,
+  pelanggaran). Nol komponen baru; semua memakai `x-stat`/`x-card` yang
+  sudah ada.
+
+### Verifikasi
+
+`php artisan test` **411 hijau / 1624 assertion** (17 test
+`UserManagementTest` baru: RBAC, tambah, unik, wajib kelas, min sandi,
+non-siswa tanpa kelas, ubah, sandi tak berubah, reset, nonaktifkan tanpa
+hapus, login ditolak, aktifkan kembali, admin tak bisa nonaktifkan diri,
+filter peran, cari nama, buka form). `pint --test` 13 berkas bersih.
+`npm run build` sukses dengan entry `form-GqZwkXsQ.js` (users).
+
+### Berkas
+
+`database/migrations/2026_10_04_000003_add_is_active_to_users_table.php`
+(baru) · `app/Models/User.php` · `database/factories/UserFactory.php` ·
+`app/Http/Requests/Auth/LoginRequest.php` · `app/Policies/UserPolicy.php` ·
+`app/Services/UserManagementService.php` (baru) ·
+`app/Http/Controllers/UserController.php` (baru) ·
+`app/Http/Requests/User/{StoreUserRequest,UpdateUserRequest,ResetUserPasswordRequest}.php`
+(baru) · `routes/web.php` · `resources/views/users/{index,form,password}.blade.php`
+(baru) · `resources/js/users/form.js` (baru) · `vite.config.js` ·
+`app/Http/Controllers/DashboardController.php` ·
+`resources/views/dashboard/admin.blade.php` ·
+`tests/Feature/User/UserManagementTest.php` (baru) · `tasklist.md`.
+
+## 8.5 — CRUD Mata Pelajaran (Sub-tahap, Selesai — 2026-10-05)
+
+> **Nol migrasi, nol perubahan skema, nol perubahan pada logika soal/ujian.**
+> Yang berubah hanya-additif: satu controller, satu service, satu helper
+> normalisasi, dua Form Request, dua view, enam route, dan policy yang
+> sebelumnya wildcard `true`.
+
+### Keputusan inti: hapus hanya kalau belum terpakai, tanpa status
+
+`questions.subject_id` dan `exams.subject_id` sudah `cascadeOnDelete()`.
+Soft delete tidak melindungi apa pun (baris soal/ujian tetap ikut hilang),
+sedangkan kolom status justru membuka celah baru: ketiga form yang mengisi
+dropdown mapel memanggil `Subject::query()->orderBy('name')` tanpa filter,
+jadi mapel nonaktif akan tetap bisa dipilih. Kedua alternatif ditolak;
+dipilih **tolak hapus** (403) untuk mapel terpakai. Alasan lengkap di
+Catatan Teknis № 52.
+
+### Backend
+
+- **Helper `App\Support\SubjectCode`** — `normalize()`: `trim` + huruf besar.
+- **`SubjectService`** (baru) — create/update/delete; `code` selalu
+  dinormalisasi, `description` kosong disimpan `null`.
+- **Form Requests** `Subject/StoreSubjectRequest`,
+  `Subject/UpdateSubjectRequest` — `name` & `code` unik, `code`
+  dinormalisasi di `prepareForValidation()`, pesan berbahasa Indonesia.
+- **`SubjectController`** (baru, tipis) — index/create/store/edit/update/
+  destroy. Index: `scopeSearch()` (nama/kode), `withCount(['questions',
+  'exams'])`, `paginate(15)->withQueryString()`, kartu ringkasan dihitung
+  dari seluruh data (`whereHas('questions')->orWhereHas('exams')`).
+- **`Subject`** — `scopeSearch()`, `hasUsage()` (dua jalur: pakai
+  `*_count` yang sudah termuat, fallback query).
+- **`SubjectPolicy`** — `viewAny`/`view` berubah dari `true` menjadi
+  admin-saja; `delete` memakai `hasUsage()`.
+- **`routes/web.php`** — grup `role:admin` untuk `subjects.*` digeser
+  **DI ATAS** grup `role:admin,guru` (urutan middleware adalah kontrak).
+
+### Frontend
+
+- `resources/views/subjects/index.blade.php` (baru) — 2 `x-stat`, form
+  filter, tabel (nama · kode sebagai `<code>` · deskripsi · jumlah
+  soal/ujian sebagai `x-badge`), aksi ubah/hapus. Hook `data-subject-delete`.
+- `resources/views/subjects/form.blade.php` (baru) — mode tambah/ubah,
+  kartu "Pemakaian" pada mode ubah.
+- `resources/views/partials/sidebar.blade.php` — entri "Mata Pelajaran"
+  dipindah ke blok `@role('admin')`.
+- Nol komponen baru; seluruhnya `x-stat`/`x-card`/`x-badge`/`x-button`/
+  `x-input` yang sudah ada.
+
+### Verifikasi
+
+`php artisan test` **436 hijau / 1692 assertion** — 22 test
+`SubjectCrudTest` baru + 3 test `RoleAccessTest` baru (guru forbidden,
+admin boleh, mapel terpakai tidak boleh dihapus). `pint --test` 145 file
+bersih. `php artisan view:cache` bersih. `npm run build` sukses. 6 route
+`subjects.*` terverifikasi lewat `route:list` — semuanya
+`middleware: web, auth, role:admin`.
+
+### Berkas
+
+`app/Http/Controllers/SubjectController.php` (baru) ·
+`app/Services/SubjectService.php` (baru) ·
+`app/Support/SubjectCode.php` (baru) ·
+`app/Http/Requests/Subject/{StoreSubjectRequest,UpdateSubjectRequest}.php`
+(baru) · `app/Models/Subject.php` · `app/Policies/SubjectPolicy.php` ·
+`routes/web.php` · `resources/views/subjects/{index,form}.blade.php`
+(baru) · `resources/views/partials/sidebar.blade.php` ·
+`tests/Feature/Subject/SubjectCrudTest.php` (baru) ·
+`tests/Feature/RoleAccessTest.php` · `tasklist.md`.
+
+## 8.3 - Impor Massal Pengguna (Sub-tahap, TUNTAS - 2026-10-06)
+
+> **Tahap 2 (`.xlsx`) selesai 2026-10-06** dengan pengecualian aturan stack
+> yang sudah disetujui: `phpoffice/phpspreadsheet` ^5.10 + `ext-gd`.
+>
+> **Janji Tahap 1 ("cukup menambah satu kelas parser") setengah terpenuhi,
+> dan itu dicatat jujur.** Yang benar: **kedua Form Request tidak perlu
+> disentuh sama sekali** — aturan `mimes` dan pesannya sudah membaca daftar
+> dari parser yang terikat. Yang tidak benar: `BulkUserImportService`
+> (satu baris), interface `parse()`, `UserImportController`, `routes/web.php`,
+> dan kedua halaman ikut berubah — karena **path berkas upload di server tidak
+> punya ekstensi** (`/tmp/php1234`), jadi parser tidak bisa menebak formatnya
+> dan harus menerimanya dari klien. Detail dan alasannya di Catatan Teknis
+> № 59.
+
+### Keputusan inti: alur 4 langkah, data baris tinggal di server
+
+1. **Unggah -> pratinjau + validasi per baris -> pilih baris -> simpan.**
+   Bukan insert langsung. CSV tidak bertipe kolom, jadi `role` dan
+   `class_name` wajib diperiksa baris demi baris; insert langsung akan
+   menggagalkan seluruh impor pada baris ke-47 tanpa memberi tahu baris
+   mana yang salah.
+2. **Formulir hanya boleh mengirim NOMOR BARIS.** Isi baris selalu diambil
+   dari session pratinjau. Kalau formulir mengirim isi baris, `unique`
+   bisa dilewati karena validasi dijalankan atas nilai yang dikendalikan
+   klien - dan pratinjau bisa menampilkan isi berbeda dari yang tersimpan.
+3. **Tanpa kolom kata sandi di CSV.** Sandi ditetapkan admin sekali untuk
+   seluruh impor. Kolom sandi di CSV berarti kredensial ikut tersebar ke
+   semua orang yang menerima berkasnya.
+4. **Akses: admin saja**, seperti seluruh `users.*` (middleware
+   `role:admin` + `UserPolicy`), dengan entri sidebar di blok
+   `@role('admin')`.
+
+### Backend
+
+- **`App\Contracts\BulkUserParser`** (baru) - interface parse: `extensions()`,
+  `parse()`, plus konstanta `MAX_ROWS` / `MAX_KILOBYTES`. Ada supaya Tahap 2
+  tidak menyentuh pemanggil mana pun. Parser tidak pernah menyentuh
+  database; format tak terbaca dilempar sebagai `RuntimeException` berbahasa
+  Indonesia, bukan ditelan diam-diam.
+- **`App\Services\CsvUserParser`** (baru) - `fgetcsv()` saja, nol dependensi
+  baru. Deteksi delimiter otomatis (koma, titik koma, tab, garis tegak),
+  buang BOM UTF-8, lewati baris kosong sambil mencatat nomornya, header
+  dinormalisasi (trim + lowercase) dan di-*map* per nama sehingga urutan
+  kolom bebas.
+- **`App\Support\UserProfileRules`** (baru) - SATU sumber aturan + pesan
+  validasi profil pengguna, dipakai bersama oleh `StoreUserRequest`,
+  `UpdateUserRequest`, dan importer. Menyertakan
+  `IMPORT_COLUMNS` / `REQUIRED_IMPORT_COLUMNS` (tanpa kolom sandi).
+- **`App\Services\BulkUserImportService`** (baru) - `preview()` memetakan
+  kolom, menormalkan tiap sel, memvalidasi tiap baris, dan detecting NIS
+  kembar di dalam berkas yang sama. `import()` menyimpan baris terpilih
+  dalam SATU transaksi dan menolak nomor baris yang tidak dikenal atau
+  baris yang masih punya `errors`.
+- **`App\Http\Requests\User\{ImportUserParseRequest,ImportUserStoreRequest}`**
+  (baru) - bentuk berkas saja di yang pertama; yang kedua sengaja tidak
+  punya field data baris.
+- **`App\Http\Controllers\UserImportController`** (baru, tipis) -
+  `create`/`parse`/`preview`/`store`/`template`. Pratinjau disimpan di
+  session bersama `user_id` pemanggil, dan dibuang setelah dipakai
+  (menekan Simpan dua kali tidak menggandakan data).
+- **`App\Providers\AppServiceProvider`** - `BulkUserParser` diikat ke
+  `CsvUserParser`; ekstensi & batas yang dipakai Form Request diambil dari
+  parser yang sama.
+- **`StoreUserRequest` / `UpdateUserRequest`** - refactor kompatibel:
+  aturan & pesan diambil dari `UserProfileRules` (`password` dibuang di
+  yang kedua). 19 test `UserManagementTest` tetap hijau tanpa perubahan.
+- **`routes/web.php`** - 5 rute `users.import.*`, semuanya
+  `web, auth, role:admin`, tempelan SEBELUM `{user}/...` agar tidak
+  tertangkap rute berparameter.
+
+### Frontend (mengikuti DESIGN_SYSTEM.md)
+
+- `resources/views/users/import.blade.php` (baru) - drop-zone yang menandai
+  area ditolak saat `@error('file')` (markup disalin dari
+  `questions/import.blade.php`; komponen baru untuk satu halaman belum
+  layak jadi abstraksi), panduan kolom wajib/opsional, contoh isi berkas,
+  unduh template, dan 4 peringatan yang paling sering terjadi di lapangan.
+- `resources/views/users/import-preview.blade.php` (baru) - 3 `x-stat`,
+  tabel baris (nomor baris ASLI, status, kolom data), checkbox HANYA pada
+  baris valid, `x-alert` untuk kolom tak dikenal / baris kosong dilewati /
+  "semua baris valid", dan satu kata sandi awal.
+- `resources/js/users/import.js` (baru) - "pilih semua" + hitungan
+  "N dari M baris akan disimpan", termasuk status `indeterminate`.
+- `resources/views/partials/sidebar.blade.php` - entri "Impor Massal" di
+  blok `@role('admin')`; active state narrowed (bukan `users.*`) supaya
+  entri Kelola Pengguna tidak ikut menyala di halaman pratinjau.
+- `vite.config.js` - entri `resources/js/users/import.js` (tanpa ini, view
+  500 dengan `ViteException: Unable to locate file in Vite manifest`).
+- Nol komponen baru; seluruhnya `x-stat`/`x-card`/`x-badge`/`x-button`/
+  `x-alert`/`x-label` yang sudah ada.
+
+### Verifikasi
+
+`php artisan test` **466 hijau / 1798 assertion** (naik dari 436) - 30 test
+`UserBulkImportTest` baru. `pint --test` **153 file bersih**.
+`php artisan view:cache` bersih. `npm run build` sukses. 5 rute
+`users.import.*` terverifikasi lewat `route:list`.
+
+Yang dibuktikan test, bukan diasumsikan: unggah tidak menyimpan apa pun;
+isi baris yang disuntik klien terabaikan; nomor baris di luar pratinjau
+ditolak TANPA menyimpan sebagian; baris bermasalah tetap ditolak walau
+formulir direkayasa; NIS kembar dalam satu berkas ditandai; `role` salah
+menolak sebagai "tidak dikenali" (bukan "wajib dipilih"); kata sandi awal
+ter-hash SATU kali dan bisa dipakai `Hash::check`; BOM + titik koma
+terbaca; baris kosong tidak jadi baris data; sandi template ber-BOM.
+
+### Berkas
+
+`app/Contracts/BulkUserParser.php` (baru) -
+`app/Services/CsvUserParser.php` (baru) -
+`app/Services/BulkUserImportService.php` (baru) -
+`app/Support/UserProfileRules.php` (baru) -
+`app/Http/Controllers/UserImportController.php` (baru) -
+`app/Http/Requests/User/ImportUserParseRequest.php` (baru) -
+`app/Http/Requests/User/ImportUserStoreRequest.php` (baru) -
+`app/Http/Requests/User/{StoreUserRequest,UpdateUserRequest}.php` -
+`app/Providers/AppServiceProvider.php` - `routes/web.php` -
+`resources/views/users/{import,import-preview}.blade.php` (baru) -
+`resources/js/users/import.js` (baru) - `vite.config.js` -
+`resources/views/partials/sidebar.blade.php` -
+`tests/Feature/User/UserBulkImportTest.php` (baru) - `tasklist.md`.
+
+---
+
+## 8.3 Tahap 2 - Impor Massal dari Excel (`.xlsx`) (Sub-tahap, Selesai - 2026-10-06)
+
+> **Pengecualian aturan stack yang dipakai:** `phpoffice/phpspreadsheet`
+> ^5.10 -- bukan `maatwebsite/excel`, yang toh hanya membungkus phpspreadsheet
+> dan menambah satu lapisan. Aplikasi ini hanya MEMBACA berkas, jadi lapisan
+> authoring milik `maatwebsite/excel` tidak ada gunanya. Alasan lengkapnya di
+> Catatan Teknis № 59.
+
+### Lima keputusan, tiga di antaranya tidak ada di CSV
+
+1. **Format: `.xlsx` + `.xlsm`. `.xls` lawas ditolak dengan disengaja** dan
+   pesannya menyuruh admin menyimpan ulang dari Excel, bukan melempar galat
+   pustaka. Mendukung format biner yang sama sekali berbeda hanya menambah
+   permukaan bug yang harus dipelihara, bukan menghemat kode.
+2. **Dispatch berdasarkan EKSTENSI dari klien, bukan isi berkas:**
+   `parse(string $path, ?string $originalExtension = null)`. Path upload di
+   server tidak punya ekstensi (`/tmp/php1234`), jadi menebak dari isi sama
+   artinya dengan menebak. Ekstensi asal sudah divalidasi aturan `mimes`
+   oleh Form Request.
+3. **Header dicari dari NAMA KOLOMNYA, bukan dari posisinya.** "Baris pertama
+   yang tidak kosong adalah header" adalah tebakan yang SALAH justru di kasus
+   paling sering: berkas spreadsheet buatan manusia hampir selalu punya baris
+   judul di atas header. Aturannya: baris pertama yang cocok di minimal dua
+   nama kolom impor; kalau tidak ada, baris pertama yang tidak kosong dipakai
+   sebagai tebakan supaya pesan errornya tetap menunjuk baris yang paling
+   mungkin dimaksud.
+4. **Nomor baris yang dikembalikan adalah nomor baris SEBENARNYA di
+   spreadsheet.** "Baris 7" di pesan berarti baris 7 di layar Excel admin,
+   bukan indeks mulai dari 2 seperti di CSV.
+5. **Sel dibaca apa adanya (`getValue()`), bukan hasil format.** Pemisah
+   ribuan `"24.001"` dan float `24001.0` merusak NIS tanpa bisa ditebak
+   admin. Angka float diratakan; notasi ilmiah tidak pernah muncul.
+
+### Yang TIDAK berubah (dan itu memang tujuannya)
+
+- **`ImportUserParseRequest` nol perubahan.** Aturan `mimes` dan pesannya
+  membaca `extensions()` dari parser yang terikat, jadi `.xlsx` ikut
+  tercakup begitu `MultiFormatBulkUserParser` diikat.
+- **`ImportUserStoreRequest` nol perubahan.** Pratinjau tetap menyimpan isi
+  baris di server; formulir tetap hanya mengirim nomor baris.
+- **`BulkUserImportService` hampir nol perubahan** -- satu baris untuk
+  meneruskan ekstensi asli ke parser.
+- **Nol komponen UI baru.** Dua halaman tetap memakai `x-stat`/`x-card`/
+  `x-badge`/`x-button`/`x-alert` yang sudah ada; yang berubah hanya TEKS
+  format (drop-zone tidak lagi menulis "Format CSV", plus tombol template
+  kedua).
+
+### Verifikasi
+
+`php artisan test` **500 hijau / 1920 assertion** (naik dari 475) -- 25 test
+`UserBulkImportXlsxTest` baru. `pint --test` **159 file bersih**.
+`php artisan view:cache` bersih. `npm run build` sukses.
+
+Berkas `.xlsx` pada test SELALU dibuat pakai `phpoffice/phpspreadsheet`, bukan
+disimpan sebagai fixture biner di repositori. Fixture yang sekali dibuat lalu
+tidak pernah diperbarui membuat test berhenti menguji apa pun begitu versi
+pustaka berubah, dan tidak ada yang mengetahuinya sampai impor benar-benar
+rusak di lapangan.
+
+Yang dibuktikan test, bukan diasumsikan:
+
+- **Alur ujung-ke-ujung** unggah → pratinjau → pilih baris → simpan,
+  termasuk kata sandi awal yang bisa dipakai `Hash::check`.
+- **`24001.0` dan `19800101` tidak merusak NIS/NIP** -- nol baris tersimpan
+  berbentuk `"...E+..."` atau berakhiran `"0"`.
+- **Nomor baris = nomor baris di layar Excel**: `data-import-row="4"` dan
+  `"5"` muncul, `"1"`/`"2"`/`"3"` (judul, catatan, header) tidak.
+- **Baris judul di atas header DILEWATI** -- ini test yang menangkap bug
+  desperation di bawah, yang tidak akan pernah terlihat dari membaca kode.
+- **Baris kosong di atas dan di bawah** dilewati tanpa jadi baris ber-error.
+- **Kolom tak dikenal = peringatan**, kolom wajib kurang = error yang menyebut
+  nama sheet-nya.
+- **Dua kegagalan sheet punya dua pesan berbeda**: header tanpa data vs sheet
+  benar-benar kosong.
+- **Batas keras ditegakkan**: `MAX_ROWS` (tepat di batas diterima, satu baris
+  lebih ditolak) dan `MAX_KILOBYTES`.
+- **Template `.xlsx` bisa diunduh DAN langsung diimpor ulang** (round-trip),
+  termasuk NIS/NIP di dalamnya yang sengaja ditulis sebagai teks.
+- **`accept` dan pesan error berasal dari parser yang terikat** -- dibuktikan
+  dengan membandingkannya ke `extensions()` parser, bukan ke string literal.
+
+### Dua bug nyata yang ditemukan oleh test ini
+
+1. **Blok `use` di `XlsxUserParser.php` kehilangan awalan `PhpOffice\`.**
+   `use Spreadsheet;` dan `use PhpSpreadsheet\IOFactory;` membuat PHP
+   resolve keduanya ke namespace sendiri, lalu melempar
+   `Error: Class PhpSpreadsheet\IOFactory not found`. Impor `.xlsx` gagal
+   TOTAL, tanpa jejak, karena tidak ada satu pun pemanggil yang pernah
+   menjalankan parser itu.
+   Yang lebih buruk: `catch (Throwable)` di `load()` menyamarkan galat
+   koding kita sebagai "simpan ulang dari Excel sebagai .xlsx", jadi admin
+   disuruh melakukan sesuatu yang tidak akan pernah memperbaiki masalahnya.
+   `catch` sekarang `Exception` saja: `Error` (kode kita salah) naik apa
+   adanya ke log, sementara kegagalan pustaka (berkas admin salah) tetap
+   jadi pesan yang ramah.
+2. **Deteksi header "baris pertama tidak kosong" tidak pernah bekerja** untuk
+   kasus yang justru dirancang untuknya. Diperbaiki seperti keputusan 3 di
+   atas, dan dibuktikan dengan sabotase balik ke perilaku lama.
+
+### Test yang sengaja TIDAK memakai workbook 2 MB sungguhan
+
+Batas ukuran diuji dengan berkas dummy. Versi pertama membangun workbook `.xlsx`
+asli yang digelembungi, dan gagal DUA kali. Pertama: satu sel tidak bisa
+menampung 2 MB, jadi isinya dipangkas diam-diam dan berkasnya cuma sekitar
+7 KB -- test hijau karena mengukur berkas kecil. Kedua: setelah isinya
+disehbar ke 200 sel, suite penuh kehabisan memori karena batas 128 MB sudah
+terpakai oleh ratusan test sebelumnya. Test yang bisa mati tergantung urutan
+test sebelumnya adalah test yang salah, bukan bukti yang lebih kuat. Yang
+benar-benar diuji di sini cuma aturan `max:`, yang melihat `getSize()` dan
+tidak melihat isi.
+
+### Berkas
+
+`app/Support/ImportRow.php` (baru) -
+`app/Services/XlsxUserParser.php` (baru) -
+`app/Services/MultiFormatBulkUserParser.php` (baru) -
+`app/Services/BulkUserImportService.php` -
+`app/Services/CsvUserParser.php` -
+`app/Contracts/BulkUserParser.php` -
+`app/Providers/AppServiceProvider.php` -
+`app/Http/Controllers/UserImportController.php` -
+`app/Http/Requests/User/ImportUserParseRequest.php` -
+`routes/web.php` -
+`resources/views/users/{import,import-preview}.blade.php` -
+`tests/Feature/User/UserBulkImportXlsxTest.php` (baru) -
+`composer.json` + `composer.lock` - `README.md` - `tasklist.md`.
+
+---
+
+## 10.7 - Responsivitas Antarmuka (Sub-tahap, Halaman Siswa Selesai - 2026-10-05)
+
+> **Ronde ini sengaja sempit: TIGA halaman siswa** -- dasbor, daftar ujian,
+> dan ruang ujian. Itu halaman yang benar-benar dibuka di ponsel, dan ruang
+> ujian adalah yang paling tidak boleh gagal (siswa yang tidak bisa menekan
+> "Kumpulkan" kehilangan ujiannya). Halaman internal (bank soal, kelola
+> ujian, laporan, admin) menyusul di ronde lain.
+>
+> **Diukur, bukan dibaca.** Aturan § 23 (sidebar jadi drawer, tabel bergulir
+> mendatar, timer tetap terlihat, tombol tetap besar untuk ditekan) semuanya
+> menyangkut HASIL hitungan CSS -- `scrollWidth`, tinggi tombol, posisi timer
+> SETELAH digulir. Membaca kelas Tailwind tidak membuktikan apa pun. Karena
+> itu semuanya diukur lewat Dusk di viewport sungguhan.
+
+### Tiga ukuran
+
+| Ukuran | Nilai | Alasan |
+|---|---|---|
+| Mobile | 375 x 812 | batas bawah yang masih masuk akal (iPhone SE/8/12 mini) |
+| Tablet | 768 x 1024 | TEPAT di breakpoint `md` Tailwind, jadi aturan `md:` benar-benar teruji |
+| Desktop | 1440 x 900 | pembanding: overflow di sini berarti masalahnya bukan responsivitas |
+
+### Cara mengukur: satu probe, viewport lewat CDP
+
+- **`tests/Browser/Concerns/InteractsWithViewport.php`** (baru) -
+  `probe()` adalah SATU-SATUNYA sumber angka; assertion-nya
+  `assertNoHorizontalOverflow`, `assertTapTargetHeight`,
+  `assertStaysInViewportWhileScrolled`, `assertElementOutsideViewport`,
+  `assertElementInsideViewport`. Satu probe berarti dua test tidak mungkin
+  melaporkan angka yang berbeda.
+- **Viewport lewat `Emulation.setDeviceMetricsOverride`** (CDP), bukan
+  `resize()`. `resize()` mentok di lebar minimum jendela OS (489px) dan
+  berlaku asinkron sehingga bisa menimpa override. CDP bekerja di tingkat
+  Halaman: persis angka yang diminta, bertahan melewati navigasi. Dikirim
+  lewat `ChromeDevToolsDriver` (`/goog/cdp/execute`), BUKAN
+  `driver->execute()` yang hanya menerima perintah W3C.
+- **Gagal keras kalau viewport meleset.** `waitUntil(window.innerWidth ===
+  N)` -- memakai `innerWidth`, bukan `clientWidth` yang menyusut selebar
+  scrollbar (360px untuk viewport 375px). Diam-diam mengukur lebar yang
+  salah jauh lebih berbahaya daripada gagal.
+- **Elemen yang memang boleh meluber tidak dihitung.** Drawer `-translate-x-full`,
+  elemen `position: fixed`, elemen di dalam wrapper `overflow-x: auto/scroll/hidden`,
+  dan elemen berukuran nol dikecualikan -- supaya tabel yang sengaja
+  bergulir mendatar dan drawer yang sengaja di luar layar tidak jadi alarm
+  palsu.
+
+### Bug nyata yang ditemukan dan diperbaiki
+
+1. **Header ruang ujian tidak sticky, timer ikut ter-scroll keluar layar**
+   (terukur `top = -138px` di 375px) -- melanggar § 23 "Timer must remain
+   visible". `resources/views/components/layouts/exam.blade.php` header
+   diubah jadi `sticky top-0 z-20`.
+2. **Efek samping:** karena header kini opaque, panel "Daftar Nomor Soal"
+   di layar besar akan tersembunyi di baliknya. `resources/views/exam/room.blade.php`
+   offset aside `lg:top-6` → `lg:top-28`, dikunci test regresi yang
+   membandingkan offset terselesaikan dengan tinggi header.
+
+> **Footer (sebelumnya/berikutnya/Kumpulkan) sengaja TIDAK dibuat sticky.**
+> Ronde keamanan ujian berikutnya akan menambah jenis soal & tombol, jadi
+> mengunci tombol Kumpulkan di layar sekarang mengubah target ketuk tanpa
+> masukan produk. Dicatat sebagai pertimbangan ronde mendatang.
+
+### Verifikasi
+
+`php artisan dusk` **13 test PASS** (2 smoke + 2 flow + 9 responsiv).
+`php artisan test` **466 hijau / 1798 assertion**. `pint --test` 155 file
+bersih. `npm run build` sukses.
+
+Harness dibuktikan TIDAK hijau-palsu dengan tiga sabotase yang masing-masing
+gagal seperti seharusnya: menyuntikkan `<div>` selebar 2000px (probe
+menangkapnya), melepas `sticky` dari header (test timer gagal), dan
+mengembalikan `lg:top-6` (test aside gagal).
+
+### Berkas
+
+`tests/Browser/Concerns/InteractsWithViewport.php` (baru) -
+`tests/Browser/StudentPagesResponsiveTest.php` (baru) -
+`resources/views/components/layouts/exam.blade.php` -
+`resources/views/exam/room.blade.php` - `tasklist.md`.
+
+---
+
+## 8.6 - Ganti Kata Sandi & Pemulihan Akun (Sub-tahap, TUNTAS - 2026-10-06)
+
+> **Masalahnya bukan fitur yang gagal, melainkan fitur yang tidak pernah
+> dibuat.** 8.3 membuat ratusan akun berbagi satu kata sandi; 8.4 hanya
+> menyediakan ganti sandi dari sisi admin. Hasilnya: siswa tidak punya satu
+> pun cara mengganti sandinya sendiri, dan "lupa kata sandi" berakhir di
+> "hubungi admin" tanpa halaman mana pun yang menjelaskan itu. NIS/NIP
+> tercetak di kartu dan dibagikan di kelas, jadi sandi bersama itu bukan
+> rahasia.
+>
+> Seluruh keputusan teknis ada di **Catatan Teknis № 60**. Yang dicatat di
+> sini adalah alur dan berkasnya.
+
+### Tiga alur pengguna
+
+| # | Situasi | Yang terjadi |
+|---|---|---|
+| 1 | Admin membuat / mereset / mengimpor akun | `users.must_change_password = true` |
+| 2 | Pemilik akun masuk (atau sudah masuk) | Login → langsung ke `/account/password`; setiap halaman lain → redirect ke form (HTML) atau **403** (JSON) |
+| 3 | Sandi diganti dengan benar | Flag turun ke `false`, `logoutOtherDevices` + `session()->regenerate()`, pengguna diantar ke beranda perannya, seluruh sistem terbuka |
+
+Halaman **Lupa Kata Sandi?** (`/forgot-password`) sengaja tanpa form apa
+pun: kolom `email` nullable (template impor tidak memintanya) dan
+`MAIL_MAILER=log`, sehingga form email hanya akan menipu pengguna; form
+"NIS/NIP + email" yang membalas beda untuk akun yang ada/tidak ada adalah
+account enumeration. Yang ada murni penjelasan jalur resmi: wali kelas →
+admin mengeset sandi sementara lewat Kelola Pengguna → pemilik masuk dan
+dipaksa mengganti.
+
+### Keputusan yang dikunci
+
+- **Entri sidebar grup AKUN** (ikon `lock`, "Ganti Kata Sandi") untuk
+  **semua** peran, plus identitas pengguna di topbar menjadi tautan.
+  Dua pintu, tidak saling bergantung (topbar hilang di bawah `sm`,
+  sidebar hilang saat drawer tertutup).
+- **Sidebar terkunci** hanya menampilkan grup AKUN + Log Out, karena
+  seluruh menu lain sudah pasti ditolak middleware.
+- **`min:6` dipertahankan** lewat `UserProfileRules::MIN_PASSWORD_LENGTH`
+  (satu sumber), dan hint di tiga form kini membaca konstanta itu --
+  bukan angka 6 yang ditulis ulang.
+- **Tidak ada angka pelanggaran, tidak ada elemen distraksi** di halaman
+  ganti sandi: kartu biasa, tiga field, tombol biasa (§ 5, § 16).
+- **Flash `warning`** ditambahkan ke `app.js` + kedua layout; tanpa ini
+  banner "wajib ganti sandi" tampil sebagai pesan info biru.
+
+### Berkas
+
+**Baru:**
+`database/migrations/2026_10_06_000001_add_must_change_password_to_users_table.php` -
+`app/Http/Middleware/EnsurePasswordChanged.php` -
+`app/Http/Controllers/Auth/PasswordController.php` -
+`app/Http/Controllers/Auth/ForgotPasswordController.php` -
+`app/Http/Requests/Auth/ChangePasswordRequest.php` -
+`resources/views/account/password.blade.php` -
+`resources/views/auth/forgot-password.blade.php` -
+`resources/views/components/password-toggle.blade.php` -
+`tests/Feature/Auth/ChangePasswordTest.php` -
+`tests/Feature/Auth/ForgotPasswordTest.php`.
+
+**Diubah:**
+`app/Models/User.php` - `app/Services/UserManagementService.php` -
+`app/Support/UserProfileRules.php` - `app/Providers/AppServiceProvider.php`
+(rate limiter `account-password`) - `bootstrap/app.php` (alias middleware) -
+`routes/web.php` - `app/Http/Controllers/Auth/LoginController.php` -
+`app/Http/Controllers/UserImportController.php` (pesan sukses impor) -
+`database/factories/UserFactory.php` (state + nilai bawaan) -
+`resources/views/partials/{sidebar,topbar}.blade.php` -
+`resources/views/auth/login.blade.php` -
+`resources/views/users/{password,form,index,import-preview}.blade.php` -
+`resources/js/app.js` - `resources/views/components/layouts/{app,guest}.blade.php`
+- `prd.md` (satu bullet § 2H) -
+`tests/Feature/User/{UserManagementTest,UserBulkImportTest}.php` -
+`tests/Feature/Exam/ExamEntryTest.php` (daftar entri sidebar) -
+`tasklist.md`.
+
+### Verifikasi
+
+`php artisan migrate` (MySQL) 1 migrasi baru. `php artisan test`
+**517 hijau / 1988 assertion** -- 17 test baru: `ChangePasswordTest` (11),
+`ForgotPasswordTest` (5), `UserBulkImportTest` (1), ditambah asersi flag di
+`UserManagementTest` (2 test yang ada). `vendor/bin/pint --test` 166 file
+bersih. `npm run build` sukses.

@@ -10,7 +10,9 @@ use App\Http\Requests\Exam\UpdateExamRequest;
 use App\Models\Exam;
 use App\Models\Question;
 use App\Models\Subject;
+use App\Services\ClassTagService;
 use App\Services\ExamManagementService;
+use App\Support\ClassLabel;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -22,10 +24,13 @@ use Illuminate\View\View;
  */
 class ExamController extends Controller
 {
-    public function __construct(private readonly ExamManagementService $exams) {}
+    public function __construct(
+        private readonly ExamManagementService $exams,
+        private readonly ClassTagService $classTags,
+    ) {}
 
     /**
-     * Daftar ujian + filter (status efektif, mata pelajaran).
+     * Daftar ujian + filter (status efektif, mata pelajaran, kelas tujuan).
      */
     public function index(Request $request): View
     {
@@ -37,7 +42,17 @@ class ExamController extends Controller
 
         $exams = Exam::query()
             ->with('subject:id,name')
+            // Badge kelas tujuan dirender per baris tabel daftar ujian.
+            ->with('classTags')
             ->withCount(['questions', 'sessions'])
+            // `ExamPolicy::delete()` dijalankan per baris oleh
+            // `@can('delete', $exam)`. Tanpa ini tiap baris menembak satu
+            // query `exists` ke `exam_sessions`. `withExists()` menjawabnya
+            // sebagai subselect di SQL: nol query tambahan, dan nol baris
+            // tambahan (beda dengan `with('sessions')` yang akan menarik
+            // seluruh sesi). `sessions_count` di `withCount()` tetap
+            // dipakai untuk angka pada tabel.
+            ->withExists(['sessions as has_sessions'])
             ->when(
                 $user->isGuru(),
                 fn ($query) => $query->where('created_by', $user->id),
@@ -50,6 +65,10 @@ class ExamController extends Controller
                 $request->filled('status'),
                 fn ($query) => $this->applyStatusFilter($query, (string) $request->query('status')),
             )
+            ->when(
+                $request->filled('class'),
+                fn ($query) => $this->classTags->filterExams($query, $request->query('class')),
+            )
             ->orderByDesc('start_time')
             ->paginate(15)
             ->withQueryString();
@@ -57,6 +76,7 @@ class ExamController extends Controller
         return view('exams.index', [
             'exams' => $exams,
             'subjects' => Subject::query()->orderBy('name')->get(),
+            'classLabels' => $this->classTags->knownLabels(),
         ]);
     }
 
@@ -131,6 +151,10 @@ class ExamController extends Controller
 
         $questions = Question::query()
             ->with('subject:id,name')
+            // Badge kelas ikut tampil di pemilih soal supaya guru bisa
+            // memilih paket yang relevan. Tanpa eager load, 500 baris di
+            // pemilih berarti 500 query tambahan.
+            ->with('classTags')
             ->when(
                 $user->isGuru(),
                 fn ($query) => $query->where('created_by', $user->id),
@@ -144,7 +168,16 @@ class ExamController extends Controller
             'subjects' => Subject::query()->orderBy('name')->get(),
             'questions' => $questions,
             // Ujian yang sudah berjalan hanya bisa diubah judul/deskripsinya.
-            'locked' => $exam !== null && $exam->sessions()->exists(),
+            'locked' => $exam !== null && $exam->hasSessions(),
+            // Sama seperti di form Bank Soal: label milik ujian yang sedang
+            // diedit ikut dimasukkan supaya bisa dibatalkan centangnya.
+            'classLabels' => ClassLabel::merge(
+                $this->classTags->knownLabels(),
+                $exam?->classTags->pluck('class_name')->all() ?? [],
+            ),
+            'selectedClasses' => $exam === null
+                ? []
+                : $this->classTags->labelsOf($exam->load('classTags')),
         ]);
     }
 
@@ -158,7 +191,6 @@ class ExamController extends Controller
     private function applyStatusFilter(Builder $query, string $status): Builder
     {
         return match ($status) {
-            ExamStatus::Draft->value => $query->where('status', ExamStatus::Draft->value),
             ExamStatus::Scheduled->value => $query->where('start_time', '>', now()),
             ExamStatus::Ongoing->value => $query
                 ->where('start_time', '<=', now())
