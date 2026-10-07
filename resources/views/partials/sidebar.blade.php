@@ -36,9 +36,9 @@
        class="fixed inset-y-0 left-0 z-50 w-64 -translate-x-full flex-col bg-brand text-white shadow-xl transition-transform duration-200 lg:static lg:z-auto lg:shrink-0 lg:translate-x-0 lg:shadow-none"
        data-sidebar aria-label="Navigasi utama">
     <div class="flex h-16 items-center gap-2.5 border-b border-white/10 px-6">
-        <span class="flex h-9 w-9 items-center justify-center rounded-md bg-white/15 text-sm font-bold">
-            E
-        </span>
+        <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-white p-1.5">
+            <img src="{{ asset('images/EduLock-without-text.svg') }}" alt="EduLock Logo" class="h-full w-full object-contain">
+        </div>
         <span class="truncate text-sm font-semibold text-white">EduLock</span>
     </div>
 
