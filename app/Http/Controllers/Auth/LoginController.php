@@ -50,7 +50,7 @@ class LoginController extends Controller
                 ->with('warning', 'Ganti kata sandi Anda terlebih dahulu sebelum memakai sistem.');
         }
 
-        return redirect()->intended($this->homeFor($request));
+        return redirect()->to($this->homeFor($request));
     }
 
     public function destroy(Request $request): RedirectResponse
@@ -70,7 +70,10 @@ class LoginController extends Controller
     {
         $user = $request->user();
 
-        return $user->role === UserRole::Siswa
+        // Menggunakan string value dari Enum atau helper
+        $role = $user->role instanceof UserRole ? $user->role->value : $user->role;
+
+        return $role === 'siswa'
             ? route('student.dashboard')
             : route('dashboard');
     }

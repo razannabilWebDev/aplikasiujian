@@ -36,8 +36,8 @@
         --}}
         <aside class="hidden flex-col justify-between bg-gradient-to-br from-brand to-brand-dark px-12 py-14 text-white lg:flex">
             <div class="flex items-center gap-3">
-                <span class="flex h-11 w-11 items-center justify-center rounded-md bg-white/15 text-lg font-bold">
-                    E
+                <span class="flex items-center justify-center rounded-lg bg-white p-2">
+                    <img src="{{ asset('images/EduLock-without-text.svg') }}" alt="EduLock Logo" class="h-10 w-10 object-contain">
                 </span>
                 <span class="text-lg font-bold tracking-tight">EduLock</span>
             </div>
