@@ -56,6 +56,46 @@
         </div>
     </x-slot:timer>
 
+    {{--
+      Watermark identitas siswa (nama + NIS) di seluruh area layar.
+
+      Kenapa ada: setiap tangkapan layar / foto layar yang bocor ke luar
+      membawa identitas pemiliknya -- efek jera utama melawan kebocoran
+      soal lewat PrintScreen, Snipping Tool, atau kamera HP, yang
+      SECARA teknis tidak bisa diblokir dari halaman web
+      (`skills/pc_lockdown.md` § "Batas jujur").
+
+      Kenapa berulang dan diagonal: satu watermark di sudut gampang
+      terpotong komposisi screenshot; pola berulang memastikan setiap
+      potongan gambar minimal memuat satu jejak identitas.
+
+      `pointer-events-none` + `select-none`: dekorasi murni untuk mata,
+      tidak boleh menghalangi klik maupun seleksi teks soal. z-index 30
+      sengaja di ATAS header (z-20) supaya ikut terekam, tapi di BAWAH
+      modal (z-40) dan toast (z-50) supaya tidak pernah menutupi dialog.
+    --}}
+    @php
+        $watermarkName = trim((string) auth()->user()?->name);
+        $watermarkNis = trim((string) auth()->user()?->username);
+        $watermarkLabel = trim($watermarkName.($watermarkNis !== '' ? ' · '.$watermarkNis : ''));
+
+        if ($watermarkLabel === '') {
+            $watermarkLabel = 'Siswa';
+        }
+    @endphp
+    <div class="exam-watermark" aria-hidden="true">
+        {{-- 24 butir (turunan dari 48 pada 2026-10-07): setengah
+             jumlah elemen + gap CSS yang lebih lebar membuat watermark
+             jarang memotong baris baca, sementara kanvas 200% layar
+             yang dirotasi tetap menjamin setiap potongan screenshot
+             memuat minimal satu jejak identitas. --}}
+        @for ($i = 0; $i < 24; $i++)
+            {{-- Label diulang 2x per butir supaya barisnya cukup
+                 lebar untuk menutup area tanpa jadi padat. --}}
+            <span>{{ $watermarkLabel }} · {{ $watermarkLabel }}</span>
+        @endfor
+    </div>
+
     {{-- Ringkasan progres.
          Angka di sini ikut diperbarui oleh `autosave.js` setiap jawaban
          tersimpan -- kalau tidak, badge akan terus berbunyi "Terjawab 0
@@ -354,6 +394,68 @@
             </x-button>
         </x-slot:footer>
     </x-modal>
+
+    {{--
+      PAKSA LAYAR PENUH (PRD § 2B "Mode Layar Penuh Paksa").
+
+      Dua `<dialog>` native, bukan `<x-modal>`: driver `modal.js`
+      MENUTUP dialog lewat Escape dan klik backdrop, sementara dua dialog
+      ini justru harus TIDAK bisa ditutup selain lewat tombolnya --
+      kalau bisa, aturan layar penuh kehilangan makna. `<dialog>`
+      `showModal()` sendiri yang memberi fokus terkurung + latar inert
+      tanpa satu baris JS pun, dan berada di top layer (di atas toast).
+
+      Keduanya tersembunyi sampai `fullscreen.js` memanggil
+      `showModal()`:
+        - markup tertutup = progresif: kalau JS gagal / peramban tanpa
+          fullscreen API (iPhone), ujian tetap berjalan normal tanpa
+          gerbang yang menutupi layar;
+        - Escape, backdrop, dan `data-modal-*` sengaja tidak diikat di
+          sini -- penanganannya di `resources/js/exam/fullscreen.js`.
+
+      Tidak ada angka pelanggaran yang ditampilkan (Catatan Teknis № 25).
+    --}}
+    <dialog id="exam-fullscreen-gate"
+            class="exam-dialog"
+            aria-labelledby="exam-fullscreen-gate-title">
+        <div class="rounded-lg border border-line bg-neutral p-6 shadow-lg">
+            <h3 id="exam-fullscreen-gate-title" class="text-h3 font-semibold">
+                Masuk Layar Penuh
+            </h3>
+
+            <div class="mt-3 text-sm text-secondary">
+                Ujian berlangsung dalam mode layar penuh agar fokus tidak
+                terganggu. Tekan tombol di bawah untuk mulai mengerjakan soal.
+            </div>
+
+            <div class="mt-6 flex justify-end gap-3">
+                <x-button variant="primary" data-exam-fullscreen-enter>
+                    Masuk Layar Penuh
+                </x-button>
+            </div>
+        </div>
+    </dialog>
+
+    <dialog id="exam-fullscreen-exit"
+            class="exam-dialog"
+            aria-labelledby="exam-fullscreen-exit-title">
+        <div class="rounded-lg border border-line bg-neutral p-6 shadow-lg">
+            <h3 id="exam-fullscreen-exit-title" class="text-h3 font-semibold">
+                Kembali ke Layar Penuh
+            </h3>
+
+            <div class="mt-3 text-sm text-secondary">
+                Ujian harus tetap berada dalam layar penuh. Tekan tombol di
+                bawah untuk kembali mengerjakan soal.
+            </div>
+
+            <div class="mt-6 flex justify-end gap-3">
+                <x-button variant="primary" data-exam-fullscreen-enter>
+                    Kembali ke Layar Penuh
+                </x-button>
+            </div>
+        </div>
+    </dialog>
 
     {{-- Entry JS khusus ruang ujian, dimuat terpisah dari app.js --}}
     @push('scripts')

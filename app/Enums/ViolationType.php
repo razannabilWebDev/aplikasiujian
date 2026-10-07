@@ -9,9 +9,10 @@ namespace App\Enums;
  *
  * Bobot `weight` membagi dua kelompok yang TIDAK boleh dicampur:
  *
- *  - Bobot 0 (blokir ringan, sub-tahap 1B3a): klik kanan, copy, cut, paste,
- *    dan penyorotan teks. Semuanya dicegah total di sisi client dan hanya
- *    dicatat di log. TIDAK PERNAH menaikkan `violation_count`.
+ *  - Bobot 0 (blokir ringan, sub-tahap 1B3a + upaya cetak/ambil gambar):
+ *    klik kanan, copy, cut, paste, penyorotan teks, serta upaya
+ *    PrintScreen/Cetak. Semuanya dicegah sejauh mungkin di sisi client dan
+ *    hanya dicatat di log. TIDAK PERNAH menaikkan `violation_count`.
  *  - Bobot 1 (deteksi, sub-tahap 1B3b): pindah tab, keluar layar penuh,
  *    membuka alat pengembang, dan jendela kehilangan fokus. Semuanya tidak
  *    bisa dicegah -- hanya bisa diamati -- jadi bobotnya 1.
@@ -33,6 +34,18 @@ enum ViolationType: string
     case Devtools = 'devtools';
     case WindowBlur = 'window_blur';
 
+    /**
+     * Upaya mengambil gambar layar (PrintScreen) atau mencetak ruang
+     * ujian (Ctrl+P / menu peramban / `beforeprint`).
+     *
+     * Bobot 0 karena peramban TIDAK bisa memblokir tangkapan layar level
+     * OS — `preventDefault()` hanya menahan jalur keyboard di dalam
+     * peramban, dan cetak dibuat kosong lewat `@media print`. Fungsinya
+     * sama seperti blokir 1B3a: mencegah sejauh mungkin + meninggalkan
+     * jejak untuk pengawas, tanpa menggerakkan `violation_count`.
+     */
+    case ScreenshotAttempt = 'screenshot_attempt';
+
     public function label(): string
     {
         return match ($this) {
@@ -45,6 +58,7 @@ enum ViolationType: string
             self::SelectionBlocked => 'Menyorot Teks',
             self::Devtools => 'Alat Pengembang',
             self::WindowBlur => 'Jendela Kehilangan Fokus',
+            self::ScreenshotAttempt => 'Upaya Ambil Gambar / Cetak Layar',
         };
     }
 
@@ -58,7 +72,8 @@ enum ViolationType: string
     {
         return match ($this) {
             self::TabSwitch, self::FullscreenExit, self::WindowBlur, self::Devtools => 1,
-            self::RightClick, self::Copy, self::TextCut, self::Paste, self::SelectionBlocked => 0,
+            self::RightClick, self::Copy, self::TextCut, self::Paste,
+            self::SelectionBlocked, self::ScreenshotAttempt => 0,
         };
     }
 

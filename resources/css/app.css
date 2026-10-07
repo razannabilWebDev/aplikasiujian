@@ -212,6 +212,82 @@
         user-select: text;
         -webkit-user-select: text;
     }
+
+    /*
+    | Watermark identitas ruang ujian (nama + NIS siswa, PRD § 2B).
+    |
+    | Kanvasnya sengaja 200% layar (`inset: -50%`) lalu diputar -24°:
+    | dengan begitu TIDAK ada sudut viewport yang lolos dari jangkauan
+    | pola, berapa pun rasio layarnya. Posisi `fixed` + `pointer-events:
+    | none` artinya watermark ikut terekam di screenshot tapi tidak
+    | pernah menghalangi klik, scroll, atau seleksi teks soal.
+    |
+    | Flex-wrap dengan `space-around` menyebarkan butir ke seluruh
+    | kanvas tanpa JS pengulang: layar sempit (375px) otomatis mendapat
+    | lebih banyak baris per tinggi, layar lebar mendapat lebih lebar.
+    |
+    | Warna memakai token `secondary` + opacity 0.08 + weight 500:
+    | samar saat dibaca, tapi PIKSELNYA tetap ikut terekam di
+    | screenshot — yang dibutuhkan fungsi jejak hanyalah keterekaman,
+    | bukan keterbacaan (analisis jejak bisa menaikkan kontrasnya).
+    | Angka ini sengaja DITURUNKAN pada 2026-10-07 (0.25/600 →
+    | 0.08/500, gap 3rem 4rem → 4rem 6rem): versi awal terlalu tebal
+    | dan mengganggu konsentrasi membaca soal, padahal distraksi
+    | justru musuh utama ruang ujian. Jangan dinaikkan kembali tanpa
+    | alasan baru.
+    | z-index 30: di atas header (z-20), di bawah modal (z-40) & toast
+    | (z-50).
+    */
+    .exam-watermark {
+        position: fixed;
+        inset: -50%;
+        z-index: 30;
+        display: flex;
+        flex-wrap: wrap;
+        align-content: space-around;
+        justify-content: space-around;
+        gap: 4rem 6rem;
+        transform: rotate(-24deg);
+        pointer-events: none;
+        user-select: none;
+        -webkit-user-select: none;
+        color: var(--cbt-secondary);
+        opacity: 0.08;
+        font-size: var(--text-label);
+        font-weight: 500;
+        letter-spacing: 0.02em;
+    }
+
+    /*
+    | Gerbang & modal paksa layar penuh (`resources/js/exam/fullscreen.js`).
+    |
+    | `<dialog>` native dipakai alih-alih `<x-modal>` karena keduanya
+    | harus TIDAK bisa ditutup lewat Escape/backdrop — dan `showModal()`
+    | memberi focus trap + inert pada latar gratis. Panel di dalamnya
+    | memakai kelas yang sama persis dengan panel `<x-modal>`
+    | (rounded-lg border-line bg-neutral p-6 shadow-lg) supaya
+    | visualnya konsisten dengan modal lain tanpa menduplikasi driver.
+    |
+    | Lebar `min(32rem, …)` = token `max-w-lg` (32rem) dengan jarak
+    | aman 1.5rem per sisi di layar 375px — meniru padding `p-6` yang
+    | dimiliki root `<x-modal>`.
+    */
+    .exam-dialog {
+        width: min(32rem, calc(100vw - 3rem));
+        max-width: none;
+        padding: 0;
+        border: 0;
+        background: transparent;
+    }
+
+    /*
+    | Backdrop `bg-brand/40` versi `::backdrop` (Tailwind tidak punya
+    | utility untuk pseudo-element ini). `color-mix` dengan token brand
+    | = warna yang sama dengan modal konfirmasi — bukan hex baru.
+    */
+    .exam-dialog::backdrop {
+        background: color-mix(in srgb, var(--cbt-brand) 40%, transparent);
+    }
 }
 
 /*
@@ -233,6 +309,20 @@
 | dibedakan (§ 24 melarang makna hanya lewat warna).
 */
 @media print {
+    /*
+    | Ruang ujian TIDAK PERNAH tercetak (PRD § 2B — blokir akses curang).
+    |
+    | `body.exam-body` hanya dipasang oleh layout ruang ujian, jadi
+    | rekap nilai & laporan pengawas di atas tetap tercetak normal.
+    | Ini pertahanan terakhir di sisi visual: jalur keyboard (Ctrl+P)
+    | sudah ditahan `guard.js`, tapi menu peramban tidak bisa dicegah —
+    | dan `beforeprint` tidak andal dibatalkan. Dengan aturan ini yang
+    | sampai ke kertas/PDF hanya halaman kosong.
+    */
+    body.exam-body {
+        display: none !important;
+    }
+
     #app-sidebar,
     #app-topbar,
     [data-print='hide'] {

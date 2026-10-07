@@ -20,7 +20,9 @@
 
 **B. Pengawasan Ujian (Anti-Cheat)**
 *   **Deteksi Pindah Tab:** Memanfaatkan *Page Visibility API* untuk menampilkan peringatan langsung jika siswa membuka tab lain.
-*   **Mode Layar Penuh Paksa:** Menggunakan *Fullscreen API* selama ujian; sistem akan menjeda ujian jika siswa keluar dari layar penuh.
+*   **Mode Layar Penuh Paksa:** Menggunakan *Fullscreen API* selama ujian. Siswa wajib menekan tombol "Masuk Layar Penuh" lewat gerbang saat ruang ujian dimuat; jika keluar dari layar penuh, sistem menampilkan modal pemblokir yang hanya bisa ditutup dengan kembali ke layar penuh. Perangkat tanpa *Fullscreen API* (mis. iPhone) menjalankan ujian tanpa gerbang — deteksi pindah tab dan watermark tetap aktif.
+*   **Watermark Identitas:** Nama dan NIS siswa ditampilkan berulang secara diagonal di seluruh area ruang ujian sebagai efek jera — setiap tangkapan layar yang bocor ke luar membawa identitas pemiliknya.
+*   **Blokir Cetak & Rekam Layar:** *Shortcut* PrintScreen dan Ctrl+P ditahan serta dicatat sebagai pelanggaran, isi ruang ujian dikosongkan saat halaman dicetak, dan header `Permissions-Policy` memblokir `getDisplayMedia()`. Tangkapan layar level OS tidak bisa diblokir dari web — pengerasan PC lab (kiosk, registry) terdokumentasi di `skills/pc_lockdown.md`.
 *   **Blokir Akses Curang:** Menonaktifkan klik kanan (*context menu*), *copy*, *paste*, serta *shortcut keyboard* (Ctrl+C, Ctrl+V, F12).
 *   **Auto-Submit Paksa:** Sistem otomatis mengumpulkan ujian jika batas maksimal pelanggaran (misal: 3x pindah tab) tercapai.
 

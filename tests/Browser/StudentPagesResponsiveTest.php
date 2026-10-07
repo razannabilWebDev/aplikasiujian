@@ -12,6 +12,7 @@ use App\Models\Question;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Laravel\Dusk\Browser;
+use Tests\Browser\Concerns\DismissingFullscreenGate;
 use Tests\Browser\Concerns\InteractsWithViewport;
 use Tests\DuskTestCase;
 
@@ -45,6 +46,7 @@ use Tests\DuskTestCase;
 class StudentPagesResponsiveTest extends DuskTestCase
 {
     use DatabaseTruncation;
+    use DismissingFullscreenGate;
     use InteractsWithViewport;
 
     private const STUDENT_USERNAME = '24001';
@@ -223,6 +225,11 @@ class StudentPagesResponsiveTest extends DuskTestCase
             // Ditunggu lewat elemen soal, bukan `waitForLocation`: path
             // `/exam/session/{id}` tidak diketahui di sisi PHP.
             ->waitFor('[data-question-block]');
+
+        // Gerbang layar penuh harus ditutup sebelum pengukuran: dialog
+        // top layer tidak menambah overflow, tapi tombol/timer di balik
+        // latarnya tidak boleh ikut terukur dalam keadaan inert.
+        $this->dismissFullscreenGate($browser);
     }
 
     public function test_ruang_ujian_tidak_meluber_di_hp(): void

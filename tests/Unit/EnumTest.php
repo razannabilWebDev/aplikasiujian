@@ -95,6 +95,29 @@ class EnumTest extends TestCase
     }
 
     /**
+     * Sub-tahap 1B3c menambah `screenshot_attempt` — blokir ketiga
+     * yang berbobot 0.
+     *
+     * Alasannya sama dengan 1B3a: ini pemblokiran sejauh mungkin yang
+     * dilakukan peramban (Ctrl+P ditahan, `@media print` mengosongkan
+     * halaman, `display-capture` diblokir header), bukan penghitungan.
+     * Yang TIDAK bisa dilakukan peramban — PrintScreen OS, Snipping
+     * Tool, kamera HP — membuat bobot 1 justru menyesatkan: pihak
+     * ketiga yang menangkap layar tidak pernah menambah pelanggaran,
+     * jadi angka `violation_count` tidak akan pernah mewakili "upaya
+     * mengambil gambar" secara utuh. Bobot 0 + catatan jejak adalah
+     * bentuk yang jujur (lihat `skills/pc_lockdown.md` § 1).
+     */
+    public function test_upaya_ambil_gambar_cetak_selalu_berbobot_nol(): void
+    {
+        $type = ViolationType::ScreenshotAttempt;
+
+        $this->assertSame(0, $type->weight());
+        $this->assertFalse($type->countsTowardLimit());
+        $this->assertSame('Upaya Ambil Gambar / Cetak Layar', $type->label());
+    }
+
+    /**
      * Kunci pemisahan dua kelompok yang tidak boleh bercampur.
      *
      * Sub-tahap 1B3a (blokir, bobot 0) dan 1B3b (deteksi, bobot 1)
@@ -107,6 +130,7 @@ class EnumTest extends TestCase
             ViolationType::RightClick,
             ViolationType::Copy,
             ViolationType::TextCut,
+            ViolationType::ScreenshotAttempt,
             ViolationType::Paste,
             ViolationType::SelectionBlocked,
         ];

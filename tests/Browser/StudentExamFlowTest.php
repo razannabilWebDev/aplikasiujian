@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Models\Violation;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Laravel\Dusk\Browser;
+use Tests\Browser\Concerns\DismissingFullscreenGate;
 use Tests\DuskTestCase;
 
 /**
@@ -53,9 +54,12 @@ use Tests\DuskTestCase;
  *   - MENGHITUNG ULANG dari tabel `violations` (bukan mempercayai kolom
  *     `violation_count`) dan mencocokkannya dengan kolom itu.
  *
- * `fullscreen_exit` tidak diuji di sini: ruang ujian sengaja TIDAK
- * memaksa layar penuh (Catatan Teknis № 28), jadi tidak ada peristiwa itu
- * pada alur normal.
+ * `fullscreen_exit` tidak diuji di sini: meski gerbang layar penuh kini
+ * dipaksa (Catatan Teknis № 63), percobaan `requestFullscreen()` dari
+ * klik programatik test Ditolak tanpa user activation, jadi ruang ujian
+ * berjalan tanpa memasuki mode layar penuh. Menutup gerbang + degradasi
+ * tanpa fullscreen inilah yang justru divalidasi jalur test (lihat
+ * `Concerns\DismissingFullscreenGate`).
  *
  * BIAYA RUNTIME
  * =============
@@ -66,6 +70,7 @@ use Tests\DuskTestCase;
 class StudentExamFlowTest extends DuskTestCase
 {
     use DatabaseTruncation;
+    use DismissingFullscreenGate;
 
     /**
      * Soal pilihan ganda: `correct_answer` = 'A' supaya kunci pasti.
@@ -168,6 +173,11 @@ class StudentExamFlowTest extends DuskTestCase
                 ->press('Masuk Ruang Ujian')
                 ->waitFor('[data-question-block]');
 
+            // Gerbang layar penuh (1B3c) menutup seluruh latar lewat
+            // `<dialog>` top layer; tanpa langkah ini klik radio berikut
+            // bisa ditolak peramban.
+            $this->dismissFullscreenGate($browser);
+
             // Server merender dua soal, satu pilihan ganda satu uraian.
             $browser->assertPresent('[data-question-block][data-position="1"]')
                 ->assertPresent('[data-question-block][data-position="2"]')
@@ -242,6 +252,11 @@ class StudentExamFlowTest extends DuskTestCase
                 ->type('token', 'ABC123')
                 ->press('Masuk Ruang Ujian')
                 ->waitFor('[data-question-block]');
+
+            // Tutup gerbang layar penuh dulu: kalau dibiarkan terbuka,
+            // dialog top layer membuat dokumen inert dan `visibilitychange`
+            // tetap terpicu tapi halaman tidak bisa diukur lagi.
+            $this->dismissFullscreenGate($browser);
 
             // Buka tab kedua. Chrome menerbitkan `visibilitychange` ->
             // hidden pada tab ruang ujian, dan `guard.js` mencatat

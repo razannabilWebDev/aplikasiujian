@@ -6,6 +6,7 @@ use App\Http\Middleware\EnsureExamSessionActive;
 use App\Http\Middleware\EnsurePasswordChanged;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\RedirectIfAuthenticated;
+use App\Http\Middleware\SendSecurityHeaders;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -25,6 +26,15 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->trustProxies(at: '*');
         $middleware->redirectGuestsTo(fn (Request $request) => route('login'));
         $middleware->redirectUsersTo(fn (Request $request) => route('dashboard'));
+
+        /*
+         * Header `Permissions-Policy` (display-capture diblokir, fullscreen
+         * same-origin) — melengkapi anti-cheat ruang ujian. Lihat
+         * `app/Http/Middleware/SendSecurityHeaders.php` untuk alasannya.
+         */
+        $middleware->web(append: [
+            SendSecurityHeaders::class,
+        ]);
 
         /*
          * PENTING: `Middleware::alias()` MENIMPA, bukan merge — jadi panggil

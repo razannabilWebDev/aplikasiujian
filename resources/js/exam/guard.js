@@ -1,5 +1,5 @@
 /**
- * Guard ruang ujian (sub-tahap 1B3a + 1B3b).
+ * Guard ruang ujian (sub-tahap 1B3a + 1B3b + blokir cetak/ambil gambar).
  *
  * Mencegah, mencatat, lalu memberi tahu SEKALI. Tidak ada satu pun
  * handler yang menutup sesi:
@@ -7,6 +7,11 @@
  *  - 1B3a (BLOKIR, bobot 0): `{type}right_click`, `{type}copy`,
  *    `{type}text_cut`, `{type}paste`, `{type}selection_blocked` --
  *    dicegah total di client, dan `violation_count` tidak bergerak.
+ *  - Blokir cetak/ambil gambar (BLOKIR, bobot 0): PrintScreen, Ctrl+P,
+ *    dan `beforeprint` dicatat `screenshot_attempt`. Pencetakan sendiri
+ *    dikosongkan `@media print` -- peramban tidak bisa memblokir
+ *    tangkapan layar level OS, jadi ini best effort + jejak, bukan
+ *    jaminan (lihat `skills/pc_lockdown.md`).
  *  - 1B3b (DETEKSI, bobot 1): `{type}tab_switch`, `{type}fullscreen_exit`,
  *    `{type}window_blur`, `{type}devtools` -- tidak bisa dicegah, hanya
  *    diamati; tetap dicatat sebagai log bobot 1 (Catatan Teknis № 28).
@@ -45,6 +50,7 @@
 import Toast from '../toast';
 import { readConfig, send } from './bridge';
 import { DEFAULT_THROTTLE_MS, createThrottle, describeEntry } from './guard-queue';
+import { isCaptureShortcut, isDevtoolsShortcut } from './shortcuts';
 
 /**
  * Target yang boleh disalin, dipotong, dan ditempel.
@@ -108,39 +114,16 @@ function isEditableTarget(target) {
 }
 
 /**
- * Apakah kombinasi tombol ini mencoba membuka alat pengembang?
- *
- * F12 dan Ctrl/⌘+Shift+I/J/C tidak bisa diblokir total (DevTools tetap
- * bisa dibuka lewat menu peramban), tapi `preventDefault()` menahan
- * sebagian besar jalan pintas pada Chrome, Edge, dan Firefox — persis
- * niat Catatan Teknis № 28: diblokir sebaik mungkin, dan tetap dicatat
- * (bobot 1) supaya ada jejaknya.
- *
- * `Ctrl+Shift+C` (inspeksi elemen) ikut dianggap devtools. Saat fokus di
- * `textarea` ini tidak mengganggu pengetikan karena kombinasi tersebut
- * tidak punya arti teks di peramban.
- *
- * @param {KeyboardEvent} event
- * @returns {boolean}
- */
-function isDevtoolsShortcut(event) {
-    if (event.key === 'F12') {
-        return true;
-    }
-
-    return (event.ctrlKey || event.metaKey)
-        && event.shiftKey
-        && (event.key === 'I' || event.key === 'J' || event.key === 'C');
-}
-
-/**
  * Pasang guard.
  *
  * @param {{config?: Object}} options `config` dioper agar blok
  *   `#exam-config` tidak perlu dibaca dua kali. Kalau tidak diberi,
  *   modul membacanya sendiri dan quietly berhenti kalau blok itu tidak
  *   ada -- `room.js` sudah menampilkan toast untuk kasus itu.
- * @returns {{stop: () => void}|null} null kalau tidak ada endpoint
+ * @returns {{record: (type: string) => void, stop: () => void}|null}
+ *   null kalau tidak ada endpoint. `record()` dipakai `fullscreen.js`
+ *   mencatat upaya kembali ke layar penuh yang ditolak peramban lewat
+ *   throttle yang sama, supaya tidak ada jalur pengiriman kedua.
  */
 export function installGuard({ config = null } = {}) {
     let resolved = config;
@@ -305,29 +288,53 @@ export function installGuard({ config = null } = {}) {
     });
 
     /*
-     * Jalan pintas alat pengembang (F12 / Ctrl+Shift+I/J/C). Satu-satunya
-     * deteksi yang tetap bisa ditahan `preventDefault()`, jadi mendapat
-     * satu toast per sesi -- seragam dengan blok lain. Kalau tidak dapat
-     * ditahan (mis. sudah di dalam DevTools), setidaknya tercatat bobot 1.
+     * Jalan pintas keyboard: alat pengembang (F12 / Ctrl+Shift+I/J/C) dan
+     * ambil gambar / cetak (PrintScreen / Ctrl+P). Keduanya satu-satunya
+     * deteksi yang tetap bisa ditahan `preventDefault()` di level
+     * peramban, jadi masing-masing mendapat satu toast per sesi --
+     * seragam dengan blok lain.
+     *
+     * Pengecualian `isEditableTarget` sengaja TIDAK dipakai di sini:
+     * Ctrl+P tetap harus diblokir meski fokus di `textarea`, karena yang
+     * dicetak seluruh halaman, bukan isinya.
      */
     const keydownHandler = (domEvent) => {
         if (stopped) {
             return;
         }
 
-        if (!isDevtoolsShortcut(domEvent)) {
+        if (isDevtoolsShortcut(domEvent)) {
+            domEvent.preventDefault();
+
+            if (!notified.has('devtools')) {
+                notified.add('devtools');
+
+                Toast.warning('Alat pengembang dinonaktifkan selama ujian berlangsung.', 'Aksi dinonaktifkan');
+            }
+
+            throttle.record('devtools');
+
+            pump();
+
+            return;
+        }
+
+        if (!isCaptureShortcut(domEvent)) {
             return;
         }
 
         domEvent.preventDefault();
 
-        if (!notified.has('devtools')) {
-            notified.add('devtools');
+        if (!notified.has('screenshot_attempt')) {
+            notified.add('screenshot_attempt');
 
-            Toast.warning('Alat pengembang dinonaktifkan selama ujian berlangsung.', 'Aksi dinonaktifkan');
+            Toast.warning(
+                'Mengambil gambar atau mencetak layar ujian tidak diizinkan selama ujian berlangsung.',
+                'Aksi dinonaktifkan',
+            );
         }
 
-        throttle.record('devtools');
+        throttle.record('screenshot_attempt');
 
         pump();
     };
@@ -337,11 +344,37 @@ export function installGuard({ config = null } = {}) {
     attached.push({ event: 'keydown', handler: keydownHandler });
 
     /*
-     * Keluar layar penuh (bobot 1). Ruang ujian sengaja TIDAK memaksa
-     * fullscreen (Catatan Teknis № 28) -- yang dicatat hanya saat siswa
-     * benar-benar keluar dari mode layar penuh yang ia buka sendiri
-     * (F11 / tombol fullscreen peramban). Saat `fullscreenchange` datang
-     * karena MASUK fullscreen, `fullscreenElement` terisi dan dilewati.
+     * Pencetakan lewat MENU peramban (Ctrl+P sudah ditahan di atas, tapi
+     * menu peramban tidak punya jalan pintas yang bisa dicegah). Tidak
+     * ada `preventDefault()` di sini: `beforeprint` tidak bisa dibatalkan
+     * secara andal di semua peramban. Yang menjaga isi ujian tetap adalah
+     * `@media print` di `resources/css/app.css` yang mengosongkan
+     * `body.exam-body` -- siswa tetap meninggalkan jejak `screenshot_attempt`.
+     */
+    const beforePrintHandler = () => {
+        if (stopped) {
+            return;
+        }
+
+        throttle.record('screenshot_attempt');
+
+        pump();
+    };
+
+    window.addEventListener('beforeprint', beforePrintHandler);
+
+    attached.push({ event: 'beforeprint', handler: beforePrintHandler, target: window });
+
+    /*
+     * Keluar layar penuh (bobot 1). Deteksi ini tetap SENYAP (tanpa
+     * toast baru -- Catatan Teknis № 28): yang menagih siswa adalah
+     * modal paksa kembali dari `fullscreen.js`, bukan notifikasi.
+     * Saat `fullscreenchange` datang karena MASUK fullscreen,
+     * `fullscreenElement` terisi dan dilewati.
+     *
+     * Ruang ujian kini MEMAKSA layar penuh lewat gerbang
+     * (`resources/js/exam/fullscreen.js`), jadi hampir setiap keluar akan
+     * tercatat di sini -- persis yang diinginkan PRD § 2B.
      */
     const fullscreenHandler = () => {
         if (stopped) {
@@ -412,6 +445,24 @@ export function installGuard({ config = null } = {}) {
     attached.push({ event: 'pagehide', handler: flush, target: window });
 
     return {
+        /**
+         * Catat satu pelanggaran lewat throttle global yang sama,
+         * tanpa toast. Dipakai `fullscreen.js` saat peramban menolak
+         * memaksa kembali ke layar penuh: jejaknya harus masuk, tapi
+         * siswa tidak boleh dikunci di luar ujian.
+         *
+         * @param {string} type salah satu nilai `ViolationType`
+         */
+        record(type) {
+            if (stopped) {
+                return;
+            }
+
+            throttle.record(type);
+
+            pump();
+        },
+
         /**
          * Berhenti merekam. Dipanggil saat server menyatakan sesi sudah
          * final: setelah itu setiap POST hanya menghasilkan 409, dan

@@ -9,7 +9,8 @@
  *   exam/timer.js     hitung mundur, bisa dikoreksi dari server
  *   exam/autosave.js  radio / uraian / ragu-ragu -> POST .../answer
  *   exam/heartbeat.js GET .../heartbeat tiap 20 detik
- *   exam/guard.js     blokir ringan + log (sub-tahap 1B3a)
+ *   exam/guard.js     blokir ringan + log (1B3a + cetak/ambil gambar)
+ *   exam/fullscreen.js gerbang paksa layar penuh + modal paksa kembali
  *   modal.js          driver generik <x-modal>
  *
  * Yang dipatuhi:
@@ -31,6 +32,7 @@ import { createAutosave } from './autosave';
 import { createHeartbeat } from './heartbeat';
 import { createTimer } from './timer';
 import { installGuard } from './guard';
+import { installFullscreenGuard } from './fullscreen';
 
 const STORAGE_KEY = 'exam:text-scale';
 
@@ -324,8 +326,8 @@ function init() {
 
     /*
      * Guard dipasang lebih dulu, sebelum timer, karena blokir ringan
-     * adalah satu-satunya bagian ruang ujian yang menambah listener di
-     * `document` -- dan `document` sudah siap di titik ini. Kalau
+     * adalah bagian ruang ujian yang menambah listener di `document`
+     * -- dan `document` sudah siap di titik ini. Kalau
      * `installGuard()` mengembalikan null, itu berarti blok
      * `#exam-config` tidak punya `endpoints.violation`; auto-save tetap
      * jalan, blokir ringan tidak ada. `guard.js` sudah menjelaskan
@@ -333,6 +335,18 @@ function init() {
      * mengirim apa pun.
      */
     const guard = installGuard({ config });
+
+    /*
+     * Gerbang layar penuh dipasang SETELAH guard: kalau peramban
+     * menolak memaksa kembali ke layar penuh, siswa tidak boleh
+     * terkunci di luar ujian -- modal ditutup, tapi kegagalannya tetap
+     * dicatat lewat `guard.record()` (satu antrean, satu throttle).
+     * Di peramban tanpa fullscreen API (iPhone) modul ini senyap dan
+     * ujian berjalan normal.
+     */
+    const fullscreen = installFullscreenGuard({
+        onResumeDenied: () => guard?.record('fullscreen_exit'),
+    });
 
     const timer = createTimer(document.querySelector('[data-timer]'), {
         onExpire: () => {
@@ -358,6 +372,7 @@ function init() {
          * hasil yang sudah tidak berguna.
          */
         guard?.stop();
+        fullscreen?.stop();
         lockControls();
     }
 
@@ -392,6 +407,14 @@ function init() {
         autosave,
         onFinished: () => {
             timer.stop();
+
+            /*
+             * Tutup gerbang/modal layar penuh sebelum halaman berpindah:
+             * tanpa ini, keluar fullscreen saat navigasi bisa memicu
+             * modal paksa kembali di tengah-tengah halaman yang sedang
+             * dibongkar.
+             */
+            fullscreen?.stop();
         },
     });
 

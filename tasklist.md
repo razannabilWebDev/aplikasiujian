@@ -3,7 +3,7 @@
 > Sumber kebenaran fitur: `prd.md` · Referensi UI/UX: `DESIGN_SYSTEM.md` · Aturan agent: `AGENTS.md`
 > (`design.md` lama diarsipkan sebagai `design.legacy.md` — lihat Catatan Teknis № 27)
 >
-> **Progress: 57 dari 58 item selesai (99%)** — Fase 0 tuntas, dan Fase 1 (PRD)
+> **Progress: 58 dari 59 item selesai (98%)** — Fase 0 tuntas, dan Fase 1 (PRD)
 > tuntas seluruhnya: backend 1A, masuk token + halaman ruang ujian (1B1),
 > auto-save + heartbeat + tombol Kumpulkan (1B2), sub-tahap 1B0 (migrasi UI ke
 > DESIGN_SYSTEM.md/EduLock Navy), anti-cheat client **1B3a (blokir ringan)** +
@@ -78,6 +78,16 @@
 > `.xlsx` memuat seluruh workbook ke memori (kini dua-pass `ChunkReadFilter` +
 > `readDataOnly`, ter-bounded di `header + MAX_ROWS + 1`). Lihat
 > **Catatan Teknis № 61**.
+>
+> **Penyelesaian 2026-10-07 — 1B3c Paksa Layar Penuh + Watermark + Blokir
+> Cetak/Gambar, Fase 1 menjadi 58/59.** Gerbang fullscreen `<dialog>` +
+> modal paksa kembali (`fullscreen.js`), watermark identitas nama+NIS
+> diagonal, blokir PrintScreen/Ctrl+P + `@media print` kosong + header
+> `Permissions-Policy: display-capture=(), fullscreen=(self)` (middleware
+> baru `SendSecurityHeaders`), enum baru `screenshot_attempt` (bobot 0,
+> tanpa migrasi), dan panduan penguncian PC lab `skills/pc_lockdown.md`.
+> Ini **membatalkan sebagian Catatan Teknis № 28b** (fullscreen kini
+> DIPAKSA — lihat item 7.8 dan **Catatan Teknis № 63**).
 
 ## Dua Sumbu Penomoran (baca sebelum kerja)
 
@@ -93,7 +103,7 @@ Ada **dua penomoran berbeda** di proyek ini dan keduanya dipakai berdampingan. J
 | Label | Judul | Bundel PRD | Nomor item di tasklist ini | Status |
 |---|---|---|---|---|
 | **Fase 0** | Fondasi Teknis | — *(tidak ada di PRD)* | 1.1–1.5 · 2.1–2.8 · 3.1–3.4 · 4.5 · 5.1–5.3 · 6.1–6.6 · 7.1–7.3 · 9.3 · 10.1–10.5 | ✅ Selesai (36 item) |
-| **Fase 1** | Pelaksanaan & Pengawasan Ujian | § 2 **A** Ruang Ujian · **B** Anti-Cheat | 4.3 · 5.4–5.6 · 7.4–7.7 · 9.1 | 🟢 Tuntas (5.6 = 1B3a + 1B3b selesai 2026-10-03) |
+| **Fase 1** | Pelaksanaan & Pengawasan Ujian | § 2 **A** Ruang Ujian · **B** Anti-Cheat | 4.3 · 5.4–5.6 · 7.4–7.8 · 9.1 | 🟢 Tuntas (5.6 = 1B3a + 1B3b selesai 2026-10-03; 7.8 = 1B3c paksa-layar-penuh + watermark + blokir cetak selesai 2026-10-07) |
 | **Fase 2** | Manajemen Soal & Ujian | § 2 **C** Import Word · **D** Bank Soal · **E** Kelola Ujian | 4.1 · 4.2 · 6.7 · 9.2 | ✅ Selesai (4 item) |
 | **Fase 3** | Penilaian & Pelaporan | § 2 **F** Hasil & Rekap Nilai · **G** Laporan Pelanggaran | 4.4 · 8.1 · 8.2 · 10.6 | ✅ Selesai (3C penilaian manual uraian + 8.1 ekspor + 8.2 laporan pelanggaran + 10.6 E2E Dusk) |
 | **Fase 4** | Administrasi Sistem | § 2 **H** Akun & Hak Akses | 8.3 · 8.4 · 8.5 · 10.7 | ✅ Selesai (8.4 kelola pengguna, 8.5 CRUD mapel, **8.3 impor massal CSV + `.xlsx`**, 10.7 responsivitas halaman siswa — lihat Catatan Teknis № 49, 51, 52, 53, 57 & 59) |
@@ -121,7 +131,7 @@ Maka satu lapisan fondasi teknis harus dibangun lebih dulu. Diberi label **Fase 
 | Fase | Isi | Status |
 |---|---|---|
 | **0** | Project Setup, Database, Models, Auth + RBAC, Layout, Test | ✅ Selesai |
-| **1 (PRD)** | Ruang Ujian Siswa & Anti-Cheat | 🟢 Fase 1 tuntas (1A · 1B1 · 1B2 · 1B3a · 1B3b · 1C) |
+| **1 (PRD)** | Ruang Ujian Siswa & Anti-Cheat | 🟢 Fase 1 tuntas (1A · 1B1 · 1B2 · 1B3a · 1B3b · 1B3c · 1C) |
 | **2 (PRD)** | Bank Soal, Kelola Ujian, Import Word | ✅ Selesai (2A Bank Soal + 2B Kelola Ujian + 2C Import Word) |
 | **3 (PRD)** | Auto-Grading, Rekap Nilai, Laporan Pelanggaran | ✅ 3A auto-grading + 3B rekap/ekspor + 3C penilaian manual uraian + 3E visibilitas nilai + **8.2 laporan pelanggaran** + **10.6 E2E Dusk** selesai |
 | **4 (PRD)** | Manajemen Pengguna, Impor Masal, Polish | ✅ Selesai — 8.4 Kelola Pengguna, 8.5 CRUD Mapel, **8.3 impor massal CSV + `.xlsx`**, **8.6 ganti kata sandi & pemulihan akun**, **10.7 responsivitas halaman siswa** |
@@ -132,9 +142,9 @@ Maka satu lapisan fondasi teknis harus dibangun lebih dulu. Diberi label **Fase 
 - Setiap task selesai dicatat file yang dibuat/diubah di bawahnya
 - Tag fase memakai format `*Fase N (PRD)*`; `*Fase 0*` berarti prasyarat teknis di luar PRD
 
-## Pembagian Fase 1 (PRD) menjadi enam sub-tahap
+## Pembagian Fase 1 (PRD) menjadi tujuh sub-tahap
 
-Fase 1 punya 9 item dengan empat sifat yang sangat berbeda: kontrak server yang
+Fase 1 punya 10 item dengan empat sifat yang sangat berbeda: kontrak server yang
 *dapat dibuktikan lewat test*, halaman yang *dapat dibuktikan lewat HTTP nyata*,
 perilaku browser yang *tidak bisa dibuktikan*, dan politiknya *keputusan
 produk yang tidak boleh dibiarkan tergerus oleh implementasi*. Mencampur
@@ -147,6 +157,7 @@ semuanya dalam satu putaran membuat verifikasi jadi setengah-setengah.
 | **1B2** | Auto-save + heartbeat + Kumpulkan: simpan jawaban, sinkronkan ulang timer, penanganan 401/403/409/419/422/429 | pelunasan 7.4 · 7.7 | ✅ Selesai |
 | **1B3a** | Blokir ringan berbobot 0: klik kanan / copy / paste / selectstart | 5.6 · 7.5 · 7.6 | ✅ Selesai |
 | **1B3b** | Deteksi berat berbobot 1: Page Visibility · fullscreen · blur · DevTools | 5.6 · 7.5 | ✅ Selesai |
+| **1B3c** | Penegakan layar penuh + pengawasan bukti: gerbang fullscreen, modal paksa kembali, watermark identitas, blokir cetak/ambil gambar, `Permissions-Policy` | 7.8 | ✅ Selesai |
 | **1C** | Enforcement: auto-submit saat client diam & polish | pelunasan 9.1 | ✅ Selesai |
 
 > 1B1 sengaja **tidak** menyertakan tombol Kumpulkan yang sudah bisa diklik.
@@ -580,8 +591,9 @@ bisa dimanipulasi lewat Inspect Element.
   > Server sudah siap menerima ketiganya (5.5) dan bobotnya sudah dipisah di
   > `ViolationType` (9.3). ✅ Sisi client ada di `resources/js/exam/guard.js`:
   > `visibilitychange → hidden` mencatat `tab_switch`, `fullscreenchange`
-  > keluar mencatat `fullscreen_exit` (fullscreen **tidak** dipaksa — Catatan
-  > № 28), `blur` mencatat `window_blur` dengan dedupe `setTimeout(0)`
+  > keluar mencatat `fullscreen_exit` (fullscreen kini **dipaksa** sejak
+  > 1B3c — Catatan № 63, membatalkan tulisan lama "tidak dipaksa" di
+  > Catatan № 28b), `blur` mencatat `window_blur` dengan dedupe `setTimeout(0)`
   > terhadap `tab_switch`. Ketiganya lewat throttle global yang sama, senyap
   > tanpa toast (Catatan № 28).
 
@@ -635,6 +647,65 @@ bisa dimanipulasi lewat Inspect Element.
   > generik `<x-modal>` + focus trap), `resources/views/exam/room.blade.php`
   > (modal konfirmasi + blok `#exam-config`), `resources/css/app.css`
   > (`.exam-nav-saving`).
+
+- [x] ✅ 7.8 Paksa layar penuh + watermark identitas + blokir cetak/ambil gambar — *Fase 1 (PRD)* `[Selesai 1B3c]`
+  > → **1B3c**. Membatalkan sebagian keputusan **Catatan № 28b** (dulu
+  > "fullscreen tidak dipaksa"): PRD § 2B "Mode Layar Penuh Paksa" kini
+  > diimplementasikan. Enforcement server TIDAK berubah — tetap
+  > `deadline` + client-diam 1C + ambang tandai `max_violations`.
+  >  - **Gerbang fullscreen** (`resources/js/exam/fullscreen.js` baru +
+  >    dua `<dialog>` di `room.blade.php`): muncul saat halaman dimuat
+  >    kalau `document.fullscreenEnabled && requestFullscreen` ada.
+  >    `requestFullscreen()` butuh user gesture, jadi satu-satunya jalan
+  >    menutup gerbang = tombol "Masuk Layar Penuh". Keluar fullscreen →
+  >    **modal paksa kembali** yang TIDAK bisa ditutup Escape/backdrop
+  >    (`cancel` di-`preventDefault`; driver `modal.js` sengaja tidak
+  >    dipakai karena justru menutup dialog lewat dua jalan itu). Kalau
+  >    peramban menolak re-entry: modal ditutup + `guard.record()`
+  >    (jejak `fullscreen_exit` masuk, siswa tidak terkunci di luar
+  >    ujian). Peramban tanpa fullscreen (iPhone/iOS WebView) → gerbang
+  >    & modal dilewati **senyap** tanpa peringatan
+  >    (`documentElement.dataset.fullscreenGate = 'unsupported'`),
+  >    deteksi pindah tab + watermark tetap hidup.
+  >  - **Watermark identitas**: nama + NIS, 24 butir (label ×2 per butir)
+  >    di kanvas 200% layar yang dirotasi −24° (`.exam-watermark` di
+  >    `app.css`): `fixed`, `pointer-events-none`, `user-select: none`,
+  >    z-30 (di atas header z-20, di bawah modal z-40 & toast z-50).
+  >    Tanpa hex baru — token `secondary`, opacity 0.08 + weight 500 +
+  >    gap 4rem/6rem (**penurunan intensitas & kepadatan 2026-10-07**:
+  >    versi awal 48 butir ×3 / opacity 0.25 / weight 600 mengganggu
+  >    keterbacaan soal saat dicoba — lihat amendemen Catatan № 63
+  >    poin 6).
+  >  - **Blokir cetak/ambil gambar**: `PrintScreen`/`Ctrl+P` →
+  >    `preventDefault` + 1 toast per sesi + log `screenshot_attempt`
+  >    (**enum baru, bobot 0** — `ViolationType` 9.3, tanpa migrasi);
+  >    `beforeprint` (menu peramban, tak bisa dicegah) dicatat senyap;
+  >    `@media print` mengosongkan `body.exam-body` (rekap nilai tetap
+  >    tercetak); middleware baru `SendSecurityHeaders` mengirim
+  >    `Permissions-Policy: display-capture=(), fullscreen=(self)` di
+  >    seluruh grup `web`.
+  > ⚠️ **Batas jujur**: web TIDAK bisa memblokir PrintScreen OS,
+  > Snipping Tool, Win+Shift+S, Alt+Tab, atau kamera HP (tidak ada
+  > API-nya). Lapisan PC lab — Chrome kiosk, registry
+  > `DeveloperToolsAvailability`/`PrintingEnabled`/`TaskManagerAllowed`,
+  > `DisableScreenshots` yang ternyata **ChromeOS-only**, risiko
+  > notifikasi HP memicu `tab_switch`, grace heartbeat 90 dtk —
+  > terdokumentasi penuh di **`skills/pc_lockdown.md`** (baru).
+  > ⚠️ Gate & modal TIDAK menampilkan angka pelanggaran (Catatan № 25);
+  > deteksi tetap senyap tanpa toast baru (Catatan № 28c).
+  > ⚠️ Jangan kirim request pelanggaran sendiri dari `fullscreen.js` —
+  > semua lewat `guard.record()` supaya satu antrean/throttle (Catatan № 24).
+  > Berkas: `fullscreen.js` (baru) · `shortcuts.js` (baru, fungsi murni
+  > untuk `node --test`) · `guard.js` · `guard-queue.js` (komentar) ·
+  > `room.js` · `room.blade.php` · `resources/css/app.css` ·
+  > `app/Http/Middleware/SendSecurityHeaders.php` (baru) ·
+  > `app/Enums/ViolationType.php` · `bootstrap/app.php` · `prd.md` § 2B ·
+  > `skills/anti_cheat.md` · `skills/pc_lockdown.md` (baru).
+  > Test: `tests/Unit/EnumTest.php` (enum bobot 0) ·
+  > `tests/js/exam-logic.test.mjs` (`shortcuts.js` + drain 10 jenis) ·
+  > `tests/Browser/StudentExamFlowTest.php` +
+  > `StudentPagesResponsiveTest.php` (tutup gerbang via dataset
+  > `fullscreenGate` sebelum interaksi).
 
 ## 8. Additional Features
 
@@ -1276,10 +1347,14 @@ setiap akhir ronde verifikasi, agar ronde berikutnya mulai dari nol.
     saat menutup 1B3a+1B3b. (a) **`devtools` berbobot 1** — `ViolationType`
     (9.3) adalah kontrak server, jadi F12 / Ctrl+Shift+I/J/C dicatat
     `devtools` (bobot 1), bukan blokir bobot 0 seperti yang pernah ditulis
-    item 7.6; `preventDefault()` tetap dipanggil. (b) **Fullscreen TIDAK
-    dipaksa** — "Mode Layar Penuh Paksa" di `prd.md` tidak diimplementasikan
-    (butuh `requestFullscreen()` lewat user gesture dan tetap bisa di-escape);
-    yang aktif hanya deteksi `fullscreen_exit`. (c) **Deteksi senyap** —
+    item 7.6; `preventDefault()` tetap dipanggil. (b) ~~**Fullscreen TIDAK
+    dipaksa**~~ — **DIBATALKAN sebagian 2026-10-07 (1B3c)**: PRD § 2B kini
+    diimplementasikan lewat gerbang + modal paksa kembali
+    (`fullscreen.js`); alasan lama ("butuh user gesture dan tetap bisa
+    di-escape") tetap benar secara teknis, tapi diterima sebagai desain:
+    gerbang memberi gesture lewat klik, dan Escape selalu memicu modal
+    paksa kembali. Yang TIDAK berubah: deteksi `fullscreen_exit` tetap
+    senyap. Lihat **Catatan Teknis № 63** dan item 7.8. (c) **Deteksi senyap** —
     `tab_switch`, `fullscreen_exit`, `window_blur` dicatat tanpa toast: siswa
     tidak boleh melihat jatahnya (keputusan № 25) dan deretan notifikasi hanya
     menambah distraksi; hanya `devtools` (yang dapat ditahan) yang mendapat
@@ -1287,17 +1362,19 @@ setiap akhir ronde verifikasi, agar ronde berikutnya mulai dari nol.
     `visibilitychange`** — pindah tab memicu keduanya hampir bersamaan; `blur`
     ditunda `setTimeout(0)` dan dibatalkan kalau dokumen ternyata tersembunyi,
     supaya satu aksi fisik tidak menggandakan counter (double-log).
-29. **`MAX_DRAIN_PER_FLUSH` TETAP 5 meski `ViolationType` jadi 9 jenis.**
-    Anggaran `exam-poll`: 20/menit (jeda global 3 detik) + 3 heartbeat = 23,
-    headroom hanya ±7. Burst 9 di menit yang sama = maks 32/menit, limiter
-    membuang sebagian, dan yang terbuang bisa jadi heartbeat → sub-tahap 1C
-    menutup sesi yang sedang dikerjakan dengan benar. Cap 5 → maks 28, aman.
-    Konsekuensi: di kasus ekstrem 9 jenis tertunda saat halaman ditutup, 4
+29. **`MAX_DRAIN_PER_FLUSH` TETAP 5 meski `ViolationType` jadi 10 jenis.**
+    (Koreksi 2026-10-07: 1B3c menambah `screenshot_attempt` — tulisan lama
+    menyebut 9 jenis.) Anggaran `exam-poll`: 20/menit (jeda global 3 detik)
+    + 3 heartbeat = 23, headroom hanya ±7. Burst 10 di menit yang sama =
+    maks 33/menit, limiter membuang sebagian, dan yang terbuang bisa jadi
+    heartbeat → sub-tahap 1C menutup sesi yang sedang dikerjakan dengan
+    benar. Cap 5 → maks 28, aman.
+    Konsekuensi: di kasus ekstrem 10 jenis tertunda saat halaman ditutup, 5
     jenis paling akhir dibuang — diterima, karena jalur throttle normal sudah
     mengirim tiap jenis dalam 3 detik (sisa yang menumpuk saat tutup hanyalah
     kejadian detik-detik terakhir). Naikkan cap HANYA bersamaan dengan naiknya
-    kuota limiter. Diuji di `tests/js/exam-logic.test.mjs` (9 jenis → 5 keluar,
-    4 menunggu jalur normal).
+    kuota limiter. Diuji di `tests/js/exam-logic.test.mjs` (10 jenis → 5 keluar,
+    5 menunggu jalur normal).
 30. **Enforcement client-diam (1C): grace 90 dtk dan cron wajib.**
     `HEARTBEAT_GRACE_SECONDS` kini 90 (keputusan user; tulisan lama di
     item 9.1 menyebut 60) = 4,5x interval heartbeat 20 detik, jadi toleransi
@@ -2357,6 +2434,112 @@ setiap akhir ronde verifikasi, agar ronde berikutnya mulai dari nol.
 > Dbseed admin manual sekali: `docker compose run --rm app php artisan db:seed --force`.
 > Menurut kebijakan repo, seed dipisah dari migrate; cleanup user uji pakai
 > `DELETE` terarah (5.005 baris), bukan `migrate:fresh --seed`.
+
+### Catatan Teknis № 63 — Paksa layar penuh, watermark, dan blokir cetak (1B3c): enam keputusan yang mengikat
+
+> Sub-tahap ini membatalkan **sebagian** Catatan № 28b (fullscreen kini
+> dipaksa) dan memperbarui `prd.md` § 2B: kata "menjeda ujian" diganti
+> "modal pemblokir" — karena backend memang sengaja tidak diubah sama
+> sekali. Yang dikunci:
+
+**1. `<dialog>` native, BUKAN `<x-modal>` — alasannya perilaku, bukan selera.**
+Driver `modal.js` menutup dialog lewat Escape dan klik backdrop. Gerbang &
+modal paksa kembali justru harus TIDAK bisa ditutup selain lewat tombolnya;
+kalau bisa, aturan layar penuh kehilangan makna. `showModal()` juga
+memberikan focus trap + inert pada latar + top layer tanpa satu baris JS
+tambahan, sementara panel di dalamnya memakai kelas yang sama persis dengan
+panel `<x-modal>` (`rounded-lg border-line bg-neutral p-6 shadow-lg`) supaya
+visual konsisten tanpa menduplikasi komponen. Backdrop `::backdrop` dibuat
+dengan `color-mix(in srgb, var(--cbt-brand) 40%, transparent)` = warna yang
+sama dengan `bg-brand/40` modal lain — token lama, bukan hex baru.
+
+**2. Markup tersembunyi sampai JS memanggil `showModal()` — progresif, bukan
+jebakan.** Kalau JS gagal total (blok `#exam-config` hilang, `room.js`
+diedit rusak), gerbang tidak pernah muncul dan ujian tetap terbaca —
+daripada layar terkunci oleh overlay yang tidak punya yang menutup. Perangkat
+tanpa fullscreen API (`document.fullscreenEnabled === false`, mis. iPhone)
+mendapat penanda `documentElement.dataset.fullscreenGate = 'unsupported'`:
+gerbang & modal dilewati SENYAP tanpa peringatan. Keputusan produknya:
+mengizinkan ujian, bukan menolak siswa karena batasan perangkat yang tidak
+bisa ia ubah. Nilai dataset (`ready`/`unsupported`/`absent`) juga dipakai
+test Dusk supaya tidak menebak apakah headless Chrome mendukung fullscreen.
+
+**3. Gagal re-entry → tutup modal + tetap catat, bukan kunci siswa.**
+Kalau peramban menolak `requestFullscreen()` ulang (gesture kadaluarsa),
+opsinya hanya dua: modal tidak pernah bisa ditutup = siswa terkunci di luar
+ujian sampai `deadline`, atau tutup + catat jejaknya. Yang dipilih kedua:
+`onResumeDenied` → `guard.record('fullscreen_exit')`. Konsekuensinya jujur
+dicatat: pelanggaran TIDAK menutup sesi (Catatan № 19), jadi `fullscreen_exit`
+hanya menggerakkan ambang tandai merah di laporan pengawas.
+
+**4. SATU antrean untuk semua pelanggaran.** `fullscreen.js` tidak punya
+`fetch()` sendiri; semuanya lewat `guard.record()` yang memakai throttle
+global 3000 ms + `drain()` cap 5 (Catatan № 24/29). Menambah jalur
+pengiriman kedua akan membakar kuota `exam-poll` (30/menit, dibagi
+heartbeat 3/menit) — dan heartbeat yang terpotong membuat 1C menutup sesi
+yang sedang dikerjakan dengan benar. Enum bertambah jadi **10 jenis**
+(6 bobot 0 + 4 bobot 1); `MAX_DRAIN_PER_FLUSH` tetap 5, hitungannya di
+Catatan № 29 tetap berlaku.
+
+**5. Pemblokiran cetak/gambar = tiga lapis, masing-masing jujur soal batasnya.**
+(a) Keyboard: `PrintScreen`/`Ctrl+P` ditahan `preventDefault` + satu toast
+per sesi + log `screenshot_attempt` (enum baru bobot 0, tanpa migrasi —
+bobotnya 0 karena ini blokir-ringan-sejauh-mungkin, sama seperti 1B3a).
+(b) Cetak via menu peramban: `beforeprint` tidak bisa dibatalkan andal,
+jadi yang menjaga adalah `@media print { body.exam-body { display: none } }`
+— yang tercetak halaman kosong, DAN `beforeprint` tetap dicatat senyap.
+(c) Rekam layar via API: header `Permissions-Policy: display-capture=()`
+di middleware `SendSecurityHeaders` (grup `web` seluruhnya — murah, satu
+titik lupa kalau per-rute). **Yang TIDAK bisa dilakukan: memblokir
+PrintScreen OS, Snipping Tool, Win+Shift+S, Alt+Tab, atau kamera HP** —
+tidak ada API peramban untuk itu. Jangan pernah menjual "screenshot mati
+total" ke stakeholder; lapisan PC lab dan cara menjelaskannya ada di
+`skills/pc_lockdown.md` (termasuk fakta bahwa registry Chrome
+`DisableScreenshots` hanya berlaku di ChromeOS).
+
+**6. Watermark identitas: kanvas 200% layar yang dirotasi, bukan grid rapat.**
+24 butir (label nama+NIS diulang 2× per butir) dalam flex-wrap
+`space-around` pada `position: fixed; inset: −50%` lalu `rotate(−24°)`:
+sudut viewport mana pun terjangkau tanpa JS pengulang, dan jumlah baris
+menyesuaikan sendiri (layar 375px mendapat baris lebih rapat, 1440px lebih
+lebar). `z-index: 30` di atas header (z-20) supaya ikut terekam di
+screenshot, di bawah modal (z-40) & toast (z-50) supaya tidak pernah
+menutupi dialog; `pointer-events-none` + `user-select: none` supaya tidak
+menghalangi klik maupun seleksi teks. Tanpa hex baru: token `secondary`.
+Jangan menampilkan angka pelanggaran apa pun di gerbang/modal
+(Catatan № 25) — teksnya murni instruksi, bukan ancaman berhitung.
+
+**Amendemen (2026-10-07, masukan user): intensitas & kepadatan DITURUNKAN.**
+Versi awal — 48 butir ×3 label, `opacity 0.25`, `weight 600`, gap
+3rem/4rem — terbukti mengganggu konsentrasi membaca soal saat dicoba
+langsung: garis diagonalnya memotong baris baca, padahal distraksi
+justru musuh utama ruang ujian. Kini **24 butir ×2, opacity 0.08,
+weight 500, gap 4rem/6rem** (±15–20% noise visual lama). Yang TIDAK
+berubah dan jangan diubah: yang dibutuhkan fungsi jejak hanyalah
+PIKSEL ikut terekam — screenshot menangkap persis apa yang dirender
+dan kontras jejak bisa dinaikkan saat analisis, jadi keterbacaan
+watermark bukan syarat keberhasilan; posisi z-30, rotasi −24°, dan
+`pointer-events-none` tetap. Opsi "hapus watermark total" sempat
+dipertimbangkan dan ditolak: tanpa jejak sama sekali, kebocoran
+screenshot tidak bisa dilacak dari sisi aplikasi. Kalau nanti ada
+keluhan baru, satu angka `opacity` yang disesuaikan — jangan menambah
+butir kembali tanpa alasan.
+
+**Verifikasi (2026-10-07).** `php artisan test` seluruh hijau (527 test,
+termasuk `EnumTest` — `screenshot_attempt` bobot 0, `countedValues` tetap 9
+karena hanya bobot 1 yang dihitung), `node --test` hijau (28 test: uji
+`shortcuts.js` murni + drain 10 jenis), `npm run build` OK, Pint bersih,
+dan `php artisan dusk` hijau 14/14 — dua test alur ujian + seluruh test
+responsivitas menutup gerbang lewat `Concerns\DismissingFullscreenGate`
+sebelum interaksi. Test memakai KLIK PROGRAMATIK (bukan klik WebDriver):
+klik JS tidak punya user activation, `requestFullscreen()` ditolak,
+gerbang ditutup lewat `finally` tanpa pernah masuk fullscreen — jalur
+degradasi yang justru divalidasi, tanpa bergantung pada dukungan
+fullscreen Chrome headless. Jebakan yang ditemukan saat verifikasi: Dusk
+men-prepend `return ` ke skrip `waitUntil` yang tidak diawali `return `,
+jadi skrip multi-perintah `const ...; return ...` berubah jadi `return
+const ...` dan gagal diam-diam sampai timeout — semua skrip `waitUntil`
+harus SATU ekspresi yang diawali `return `.
 
 ## 1B0 - Migrasi UI ke `DESIGN_SYSTEM.md` (Sub-tahap, Selesai)
 

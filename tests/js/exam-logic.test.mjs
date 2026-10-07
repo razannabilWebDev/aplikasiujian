@@ -29,6 +29,10 @@ import {
     describeEntry,
 } from '../../resources/js/exam/guard-queue.js';
 import { formatRemaining, shouldCorrect } from '../../resources/js/exam/timer.js';
+import {
+    isCaptureShortcut,
+    isDevtoolsShortcut,
+} from '../../resources/js/exam/shortcuts.js';
 
 describe('formatRemaining', () => {
     it('memformat di bawah satu jam sebagai MM:SS', () => {
@@ -232,24 +236,25 @@ describe('createThrottle', () => {
     });
 
     /*
-     * `ViolationType` kini punya 9 jenis (1B3a + 1B3b), tapi cap
+     * `ViolationType` kini punya 10 jenis (1B3a + 1B3b + 1B3c), tapi cap
      * `drain()` TETAP 5 karena kuota `exam-poll` tidak ikut naik
      * (Catatan Teknis № 28): 23/menit jalan normal + burst 5 = 28,
-     * masih di bawah 30. Kelebihan 4 jenis bukan dibuang diam-diam --
+     * masih di bawah 30. Kelebihan 5 jenis bukan dibuang diam-diam --
      * mereka menunggu jalur throttle normal (3 detik) untuk dikirim.
      */
-    it('drain() tetap membatasi 9 jenis menjadi 5 karena kuota tidak naik', () => {
+    it('drain() tetap membatasi 10 jenis menjadi 5 karena kuota tidak naik', () => {
         const throttle = createThrottle(3000);
 
         [
             'right_click', 'copy', 'text_cut', 'paste', 'selection_blocked',
             'tab_switch', 'fullscreen_exit', 'window_blur', 'devtools',
+            'screenshot_attempt',
         ].forEach((type) => throttle.record(type));
 
         const drained = throttle.drain();
 
         assert.equal(drained.length, MAX_DRAIN_PER_FLUSH);
-        assert.equal(throttle.pendingTypes(), 4);
+        assert.equal(throttle.pendingTypes(), 5);
     });
 
     it('drain() mengosongkan antrean sehingga flush ganda tidak mengirim dua kali', () => {
@@ -341,5 +346,70 @@ describe('describeEntry', () => {
         assert.ok(!text.includes('3000'));
         assert.ok(!text.includes('30'));
         assert.ok(!text.includes('throttle'));
+    });
+});
+
+/*
+ * Pemeriksa jalan pintas keyboard (1B3c / sub-tahap 1B3a).
+ *
+ * Dipisah ke `shortcuts.js` supaya bisa diuji di sini: `guard.js`
+ * menarik `toast.js` yang menyentuh `document`, jadi tidak bisa
+ * di-import oleh Node. Yang diunci test ini bukan kecepatan, tapi
+ * PERBATASAN kedua fungsi -- terlalu longgar = pintu curang lolos tanpa
+ * jejak, terlalu ketat = siswa yang menulis jawaban uraian kena blokir
+ * tanpa tahu kenapa.
+ */
+describe('shortcuts keyboard guard', () => {
+    const key = (overrides) => ({
+        key: 'x',
+        ctrlKey: false,
+        metaKey: false,
+        shiftKey: false,
+        altKey: false,
+        ...overrides,
+    });
+
+    it('mengenali F12 dan Ctrl/⌘+Shift+I/J/C sebagai alat pengembang', () => {
+        assert.equal(isDevtoolsShortcut(key({ key: 'F12' })), true);
+        assert.equal(isDevtoolsShortcut(key({ ctrlKey: true, shiftKey: true, key: 'I' })), true);
+        assert.equal(isDevtoolsShortcut(key({ ctrlKey: true, shiftKey: true, key: 'J' })), true);
+        assert.equal(isDevtoolsShortcut(key({ ctrlKey: true, shiftKey: true, key: 'C' })), true);
+        assert.equal(isDevtoolsShortcut(key({ metaKey: true, shiftKey: true, key: 'I' })), true);
+    });
+
+    it('menganggap Ctrl+I/Shift biasa sebagai mengetik biasa, bukan devtools', () => {
+        // Ctrl+Shift+C tanpa modifier lain memang devtools (inspeksi
+        // elemen), tapi Ctrl+C untuk menyalin jawaban TIDAK boleh
+        // terkena: menyalin teks milik sendiri diblokir terpisah oleh
+        // listener `copy`, bukan lewat pintasan ini.
+        assert.equal(isDevtoolsShortcut(key({ ctrlKey: true, key: 'C' })), false);
+        assert.equal(isDevtoolsShortcut(key({ ctrlKey: true, key: 'I' })), false);
+        assert.equal(isDevtoolsShortcut(key({ key: 'i' })), false);
+        assert.equal(isDevtoolsShortcut(key({ altKey: true, key: 'F12' })), true);
+        // F12 tetap devtools walau Alt/Shift ikut menekan: peramban
+        // tidak peduli modifier tambahan untuk pintasan itu.
+    });
+
+    it('mengenali PrintScreen/Print dan Ctrl/⌘+P sebagai ambil gambar/cetak', () => {
+        assert.equal(isCaptureShortcut(key({ key: 'PrintScreen' })), true);
+        assert.equal(isCaptureShortcut(key({ key: 'Print' })), true);
+        assert.equal(isCaptureShortcut(key({ ctrlKey: true, key: 'p' })), true);
+        assert.equal(isCaptureShortcut(key({ ctrlKey: true, key: 'P' })), true);
+        assert.equal(isCaptureShortcut(key({ metaKey: true, key: 'p' })), true);
+    });
+
+    it('tidak menganggap Ctrl+Shift+P atau Ctrl+Alt+P sebagai cetak', () => {
+        // Ctrl+Shift+P = command menu / mode peramban; Ctrl+Alt+P
+        // bukan pintasan cetak di peramban mana pun. Keduanya harus
+        // lolos tanpa catatan supaya kuota `exam-poll` tidak terbakar
+        // oleh kejadian yang bukan upaya mengambil gambar.
+        assert.equal(isCaptureShortcut(key({ ctrlKey: true, shiftKey: true, key: 'P' })), false);
+        assert.equal(isCaptureShortcut(key({ ctrlKey: true, altKey: true, key: 'p' })), false);
+        assert.equal(isCaptureShortcut(key({ key: 'p' })), false);
+        // F12 bukan pintasan cetak dan sebaliknya -- dua jalur tidak
+        // boleh tumpang tindih, kalau tidak satu kejadian bisa dicatat
+        // dua kali dengan bobot berbeda.
+        assert.equal(isCaptureShortcut(key({ key: 'F12' })), false);
+        assert.equal(isDevtoolsShortcut(key({ key: 'PrintScreen' })), false);
     });
 });

@@ -20,8 +20,8 @@
  * anggaran riil untuk log pelanggaran hanya sekitar 27 per menit.
  *
  * Throttle per-jenis (1 log per jenis per 3 detik) TIDAK cukup: dengan
- * sembilan jenis, siswa yang menahan klik kanan bisa menghasilkan 9 x 20 =
- * 180 request per menit, dan limiter akan membuang sebagian besar
+ * sepuluh jenis, siswa yang menahan klik kanan bisa menghasilkan 10 x 20 =
+ * 200 request per menit, dan limiter akan membuang sebagian besar
  * secara diam-diam.
  * Worse, heartbeat ikut terpangkas -- dan heartbeat
  * yang terputus berarti `last_heartbeat_at` basi, yang pada sub-tahap 1C
@@ -45,7 +45,8 @@ export const DEFAULT_THROTTLE_MS = 3000;
 /**
  * Batas jenis yang boleh keluar dari satu `drain()`.
  *
- * `ViolationType` kini berisi 9 jenis (5 blokir 1B3a + 4 deteksi 1B3b),
+ * `ViolationType` kini berisi 10 jenis (6 blokir bobot 0 termasuk
+ * `screenshot_attempt` + 4 deteksi bobot 1),
  * tapi cap ini sengaja TETAP 5 karena kuota rate limiter `exam-poll`
  * (30/menit, dibagi heartbeat 3/menit) tidak ikut dinaikkan. Hitungan
  * terburuk: 20/menit (jeda global 3 detik) + 3 heartbeat = 23, sehingga
@@ -54,8 +55,8 @@ export const DEFAULT_THROTTLE_MS = 3000;
  * terbuang bisa jadi heartbeat → sub-tahap 1C menutup sesi yang
  * sedang dikerjakan dengan benar.
  *
- * Konsekuensi cap 5: pada kasus ekstrem (9 jenis semuanya tertunda saat
- * halaman ditutup), 4 jenis paling akhir dibuang. Ini diterima: jalur
+ * Konsekuensi cap 5: pada kasus ekstrem (10 jenis semuanya tertunda saat
+ * halaman ditutup), 5 jenis paling akhir dibuang. Ini diterima: jalur
  * normal throttle memastikan tiap jenis terkirim dalam 3 detik, jadi
  * sisa yang menumpuk saat tutup hanyalah kejadian di detik-detik
  * terakhir. Naikkan cap ini HANYA bersamaan dengan naiknya kuota limiter.
