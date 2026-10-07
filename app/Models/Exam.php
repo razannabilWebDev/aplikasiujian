@@ -172,17 +172,17 @@ class Exam extends Model
             return true;
         }
 
-        // Pakai relasi yang sudah di-eager-load kalau ada. Tanpa ini, satu
-        // query per ujian saat policy dipanggil dari daftar.
+        // Pakai relasi yang sudah di-eager-load kalau ada.
         if ($this->relationLoaded('classTags')) {
             $labels = $this->classTags->pluck('class_name');
 
             return $labels->isEmpty() || $labels->contains($label);
         }
 
-        // "Tidak ada tag yang berbeda dari kelas saya" = nol tag (semua kelas)
-        // atau semua tag memang kelas saya. Satu query, bukan dua.
-        return ! $this->classTags()->where('class_name', '!=', $label)->exists();
+        // Perbaikan: Ujian berlaku untuk siswa jika ujian TIDAK MEMILIKI TAG SAMA SEKALI
+        // ATAU MEMILIKI TAG yang cocok dengan kelas siswa ($label).
+        return ! $this->classTags()->exists() 
+            || $this->classTags()->where('class_name', $label)->exists();
     }
 
     public function subject(): BelongsTo
