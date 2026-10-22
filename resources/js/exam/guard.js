@@ -5,8 +5,10 @@
  * handler yang menutup sesi:
  *
  *  - 1B3a (BLOKIR, bobot 0): `{type}right_click`, `{type}copy`,
- *    `{type}text_cut`, `{type}paste`, `{type}selection_blocked` --
- *    dicegah total di client, dan `violation_count` tidak bergerak.
+ *    `{type}text_cut`, `{type}paste` -- dicegah total di client dan
+ *    dicatat sebagai log bobot 0, `violation_count` tidak bergerak.
+ *    `selectstart` tetap dicegah, tetapi SENYAP: tanpa toast dan tanpa
+ *    log (lihat catatan pada `BLOCKED_EVENTS`).
  *  - Blokir cetak/ambil gambar (BLOKIR, bobot 0): PrintScreen, Ctrl+P,
  *    dan `beforeprint` dicatat `screenshot_attempt`. Pencetakan sendiri
  *    dikosongkan `@media print` -- peramban tidak bisa memblokir
@@ -33,6 +35,15 @@
  *    memindahkan kursor di dalam jawabannya sendiri, dan yang lebih buruk
  *    `user-select: none` di area soal ikut mematikan seleksi di dalam
  *    `textarea` pada sebagian peramban. Sisanya tetap tercatat.
+ *
+ *  - SELEKSI SENYAP. Menyorot teks bukan bukti kecurangan: `selectstart`
+ *    juga menyala saat siswa sekadar mengklik teks untuk menempatkan
+ *    kursor. Dulu kejadian itu memunculkan toast dan tercatat sebagai
+ *    `selection_blocked`, sehingga laporan pengawas dipenuhi false
+ *    positive. Sejak 2026-10-22 pencegahan seleksi tetap berjalan
+ *    (`preventDefault()` + `user-select: none` di `app.css`), tetapi
+ *    tanpa toast dan tanpa log. Percobaan menyalin yang sungguhan tetap
+ *    tercatat lewat `copy`/`cut`/`paste`.
  *
  *  - DETEKSI TANPA TOAST. Deteksi bobot 1 (pindah tab, keluar fullscreen,
  *    kehilangan fokus) dicatat senyap: siswa tidak diberi tahu jatahnya
@@ -69,6 +80,11 @@ const EDITABLE_SELECTOR = 'textarea, [contenteditable=""], [contenteditable="tru
  * -- cukup memberi tahu aksinya dinonaktifkan, supaya siswa tidak
  * menebak-nebak batas apa yang berlaku. Aturan mainnya: satu toast per
  * jenis per sesi, lihat `notified` di bawah.
+ *
+ * `silent: true` mematikan toast DAN log untuk satu peristiwa. Hanya
+ * `selectstart` yang memakainya: pencegahannya tetap perlu, tetapi
+ * kejadiannya terlalu mudah terpicu oleh interaksi biasa (klik untuk
+ * menempatkan kursor) untuk dianggap pelanggaran.
  */
 const BLOCKED_EVENTS = [
     {
@@ -92,9 +108,15 @@ const BLOCKED_EVENTS = [
         message: 'Menempel teks dinonaktifkan.',
     },
     {
+        /*
+         * Seleksi dicegah, tetapi tidak di-toast dan tidak dicatat. `type`
+         * hanya dipertahankan agar bentuk entri tetap seragam; dengan
+         * `silent`, nilainya tidak pernah dikirim ke server.
+         */
         event: 'selectstart',
         type: 'selection_blocked',
         message: 'Menyorot teks soal dinonaktifkan.',
+        silent: true,
     },
 ];
 
@@ -258,7 +280,7 @@ export function installGuard({ config = null } = {}) {
 
     const attached = [];
 
-    BLOCKED_EVENTS.forEach(({ event, type, message }) => {
+    BLOCKED_EVENTS.forEach(({ event, type, message, silent = false }) => {
         const handler = (domEvent) => {
             if (stopped) {
                 return;
@@ -270,6 +292,16 @@ export function installGuard({ config = null } = {}) {
             }
 
             domEvent.preventDefault();
+
+            /*
+             * `silent`: pencegahan sudah dilakukan `preventDefault()` di
+             * atas, lalu berhenti. Tanpa toast (interaksi biasa bukan
+             * pelanggaran) dan tanpa log (tidak ada yang perlu dibaca
+             * pengawas dari sekadar menempatkan kursor).
+             */
+            if (silent) {
+                return;
+            }
 
             if (!notified.has(type)) {
                 notified.add(type);

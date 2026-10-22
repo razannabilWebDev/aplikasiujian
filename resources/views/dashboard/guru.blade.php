@@ -1,5 +1,5 @@
 @php
-    $user = auth()->user();
+    use App\Enums\ExamStatus;
 @endphp
 
 <x-layouts.app title="Dasbor Guru"
@@ -15,30 +15,102 @@
         <x-stat label="Rata-rata Nilai" value="—" hint="Tersedia pada Fase 3 (PRD)" tone="success" />
     </div>
 
+    {{--
+      Dua kartu ini menggantikan pintasan "Mulai Menulis" dan ringkasan
+      "Akun Anda". Pintasan tidak diperlukan lagi karena sidebar sudah
+      memuat Bank Soal & Kelola Ujian, sedangkan DESIGN_SYSTEM.md § 7
+      memang meminta dasbor guru memuat informasi ujian terbaru dan
+      mendatang.
+
+      Pola markup mengikuti daftar di `exam/index.blade.php`:
+      kartu tanpa padding, header bergaris, lalu `<ul class="divide-y">`.
+      Dengan begitu dua kartu ini tidak menciptakan gaya visual baru.
+    --}}
     <div class="mt-8 grid gap-6 lg:grid-cols-2">
-        <x-card title="Mulai Menulis">
-            <div class="flex flex-wrap gap-3">
-                <x-button :href="route('questions.index')">Tambah Soal</x-button>
-                <x-button :href="route('exams.index')" variant="secondary">Buat Ujian</x-button>
+        <x-card :padded="false">
+            <div class="flex items-center justify-between gap-4 border-b border-line px-6 py-4">
+                <h2 class="text-base font-semibold">Ujian Terakhir</h2>
+                <a href="{{ route('exams.index', ['status' => ExamStatus::Finished->value]) }}"
+                   class="text-label font-medium text-primary hover:underline">
+                    Lihat semua
+                </a>
             </div>
+
+            @if ($recentExams->isEmpty())
+                <p class="px-6 py-8 text-sm text-secondary">
+                    Belum ada ujian yang telah selesai dilaksanakan.
+                </p>
+            @else
+                <ul class="divide-y divide-line">
+                    @foreach ($recentExams as $exam)
+                        <li class="px-6 py-4">
+                            <div class="flex flex-wrap items-start justify-between gap-3">
+                                <div class="min-w-0">
+                                    <p class="font-medium">{{ $exam->title }}</p>
+                                    <p class="mt-1 text-label text-secondary">
+                                        {{ $exam->subject?->name ?? 'Mata pelajaran belum diatur' }}
+                                    </p>
+                                </div>
+
+                                <x-badge variant="neutral">
+                                    <x-icon name="clock" class="h-3.5 w-3.5" /> Selesai
+                                </x-badge>
+                            </div>
+
+                            <p class="mt-2 text-caption text-secondary">
+                                Selesai {{ $exam->end_time->format('d M Y H:i') }}
+                            </p>
+
+                            <div class="mt-2">
+                                <x-class-tags :labels="$exam->classTags->pluck('class_name')->all()" />
+                            </div>
+                        </li>
+                    @endforeach
+                </ul>
+            @endif
         </x-card>
 
-        <x-card title="Akun Anda">
-            <dl class="space-y-3 text-sm">
-                <div class="flex justify-between">
-                    <dt class="text-secondary">Nama</dt>
-                    <dd class="font-medium">{{ $user->name }}</dd>
-                </div>
-                <div class="flex justify-between">
-                    <dt class="text-secondary">Username</dt>
-                    <dd class="font-medium">{{ $user->username }}</dd>
-                </div>
-                <div class="flex justify-between">
-                    <dt class="text-secondary">Mata Pelajaran</dt>
-                    <dd class="font-medium">{{ $user->questions()->with('subject')->get()
-                        ->pluck('subject.name')->filter()->unique()->join(', ') ?: 'Belum diatur' }}</dd>
-                </div>
-            </dl>
+        <x-card :padded="false">
+            <div class="flex items-center justify-between gap-4 border-b border-line px-6 py-4">
+                <h2 class="text-base font-semibold">Ujian Mendatang</h2>
+                <a href="{{ route('exams.index', ['status' => ExamStatus::Scheduled->value]) }}"
+                   class="text-label font-medium text-primary hover:underline">
+                    Lihat semua
+                </a>
+            </div>
+
+            @if ($upcomingExams->isEmpty())
+                <p class="px-6 py-8 text-sm text-secondary">
+                    Belum ada ujian yang dijadwalkan.
+                </p>
+            @else
+                <ul class="divide-y divide-line">
+                    @foreach ($upcomingExams as $exam)
+                        <li class="px-6 py-4">
+                            <div class="flex flex-wrap items-start justify-between gap-3">
+                                <div class="min-w-0">
+                                    <p class="font-medium">
+                                        {{ $exam->subject?->name ?? 'Mata pelajaran belum diatur' }}
+                                    </p>
+                                    <p class="mt-0.5 text-caption text-secondary">{{ $exam->title }}</p>
+                                </div>
+
+                                <x-badge variant="info">
+                                    <x-icon name="clock" class="h-3.5 w-3.5" /> Terjadwal
+                                </x-badge>
+                            </div>
+
+                            <p class="mt-2 text-caption text-secondary">
+                                Mulai {{ $exam->start_time->format('d M Y H:i') }}
+                            </p>
+
+                            <div class="mt-2">
+                                <x-class-tags :labels="$exam->classTags->pluck('class_name')->all()" />
+                            </div>
+                        </li>
+                    @endforeach
+                </ul>
+            @endif
         </x-card>
     </div>
 </x-layouts.app>

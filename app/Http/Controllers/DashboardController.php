@@ -36,9 +36,43 @@ class DashboardController extends Controller
             ]);
         }
 
+        /*
+         * Dua daftar ujian di bawah mengikuti cakupan akses guru:
+         * hanya ujian yang DIA buat sendiri (`created_by`), sama persis
+         * dengan `ExamController::index()`. Menampilkan ujian milik guru
+         * lain di dasbor berarti membocorkan jadwal yang belum tentu
+         * boleh ia lihat -- kartu "Cakupan akses" di atas halaman ini
+         * berjanji sebaliknya.
+         *
+         * Batas 5 entri adalah keputusan tampilan, bukan paginasi:
+         * "terakhir dilaksanakan" diambil dari `end_time` terbesar yang
+         * masih lewat, "mendatang" dari `start_time` terkecil yang masih
+         * di depan. Keduanya memakai jadwal (bukan kolom `status` yang
+         * bisa basi) -- rujukannya `ExamStatus::fromSchedule()`.
+         *
+         * `subject` dan `classTags` di-eager-load karena keduanya dirender
+         * per baris; tanpa `with()`, 5 baris kartu = 10 query ekstra
+         * (N+1) hanya untuk menampilkan nama mapel dan badge kelas.
+         */
+        $recentExams = $user->exams()
+            ->with(['subject:id,name', 'classTags'])
+            ->where('end_time', '<', now())
+            ->orderByDesc('end_time')
+            ->limit(5)
+            ->get();
+
+        $upcomingExams = $user->exams()
+            ->with(['subject:id,name', 'classTags'])
+            ->where('start_time', '>', now())
+            ->orderBy('start_time')
+            ->limit(5)
+            ->get();
+
         return view('dashboard.guru', [
             'questionCount' => $user->questions()->count(),
             'examCount' => $user->exams()->count(),
+            'recentExams' => $recentExams,
+            'upcomingExams' => $upcomingExams,
         ]);
     }
 

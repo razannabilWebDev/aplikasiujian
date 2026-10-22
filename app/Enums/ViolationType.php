@@ -13,6 +13,8 @@ namespace App\Enums;
  *    klik kanan, copy, cut, paste, penyorotan teks, serta upaya
  *    PrintScreen/Cetak. Semuanya dicegah sejauh mungkin di sisi client dan
  *    hanya dicatat di log. TIDAK PERNAH menaikkan `violation_count`.
+ *    `selection_blocked` kini LEGACY -- tidak lagi dipancarkan sejak
+ *    2026-10-22; case-nya dipertahankan hanya agar log lama tetap terbaca.
  *  - Bobot 1 (deteksi, sub-tahap 1B3b): pindah tab, keluar layar penuh,
  *    membuka alat pengembang, dan jendela kehilangan fokus. Semuanya tidak
  *    bisa dicegah -- hanya bisa diamati -- jadi bobotnya 1.
@@ -30,6 +32,21 @@ enum ViolationType: string
     case Copy = 'copy';
     case TextCut = 'text_cut';
     case Paste = 'paste';
+
+    /**
+     * LEGACY: tidak lagi dikirim `guard.js` sejak 2026-10-22.
+     *
+     * `selectstart` terpicu juga saat siswa sekadar mengklik teks untuk
+     * menempatkan kursor, sehingga jenis ini membanjiri laporan dengan
+     * false positive. Pencegahan seleksi tetap berjalan di client
+     * (`preventDefault()` + `user-select: none`), hanya pencatatannya
+     * yang dihentikan.
+     *
+     * Case ini TIDAK boleh dihapus tanpa membersihkan baris lama di
+     * tabel `violations`: `Violation::violation_type` di-cast ke enum
+     * ini, jadi baris historis akan melempar `ValueError` saat laporan
+     * dibuka.
+     */
     case SelectionBlocked = 'selection_blocked';
     case Devtools = 'devtools';
     case WindowBlur = 'window_blur';

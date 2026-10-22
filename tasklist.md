@@ -4676,4 +4676,90 @@ dipaksa mengganti.
 `ForgotPasswordTest` (5), `UserBulkImportTest` (1), ditambah asersi flag di
 `UserManagementTest` (2 test yang ada). `vendor/bin/pint --test` 166 file
 bersih. `npm run build` sukses.
-.
+
+---
+
+## Dasbor Guru - Ujian Terakhir & Ujian Mendatang (Selesai - 2026-10-22)
+
+Kartu **Mulai Menulis** dan **Akun Anda** di dasbor guru diganti dengan
+informasi ujian yang lebih berguna (DESIGN_SYSTEM.md § 7: dasbor guru
+memuat *"Upcoming/recent exam information"*). Pintasan Tambah Soal / Buat
+Ujian dihapus dari kartu, tetapi akses fitur tetap ada di sidebar (Bank
+Soal & Kelola Ujian). Informasi akun tetap tersedia di topbar dan halaman
+akun.
+
+### Keputusan yang dikunci
+
+- **Cakupan data = ujian milik guru sendiri** (`created_by`), sama dengan
+  `ExamController::index()` dan alert "Cakupan akses". Ujian guru lain
+  tidak muncul.
+- **5 item per kartu.** "Ujian Terakhir" = `end_time < now()` urut
+  `end_time` terbaru; "Ujian Mendatang" = `start_time > now()` urut
+  `start_time` terdekat. Keduanya memakai jadwal, bukan kolom `status`.
+- **Ujian yang sedang berlangsung tidak masuk dua kartu itu** — ia bukan
+  "terakhir" maupun "mendatang".
+- **Isi baris**: Ujian Terakhir = judul, mapel, kelas, tanggal/jam selesai,
+  badge "Selesai". Ujian Mendatang = nama mapel, judul, kelas, tanggal/jam
+  mulai, badge "Terjadwal".
+- **Eager loading** `subject:id,name` + `classTags` mencegah N+1; tanpa itu
+  5 baris = 10 query ekstra.
+- **Pola visual** mengikuti daftar `exam/index.blade.php` (kartu
+  `padded=false`, header `border-b`, `ul.divide-y`, `x-badge`,
+  `x-class-tags`). Tidak ada komponen atau warna baru.
+- **Tautan "Lihat semua"** memakai filter status yang sudah ada
+  (`?status=finished` / `?status=scheduled`).
+
+### Berkas
+
+**Baru:**
+`tests/Feature/Dashboard/GuruDashboardTest.php`.
+
+**Diubah:**
+`app/Http/Controllers/DashboardController.php` -
+`resources/views/dashboard/guru.blade.php` - `tasklist.md`.
+
+### Verifikasi
+
+`php artisan test` **529 hijau / 2071 assertion**, termasuk 2 test baru
+(`GuruDashboardTest`: isi kartu, ujian guru lain & ujian berlangsung tidak
+tampil). `vendor/bin/pint --test` bersih. `php artisan view:cache` sukses.
+Tidak ada perubahan database, route, policy, atau logika ujian.
+
+---
+
+## Blokir Senyap - Menyorot Teks Tidak Lagi Dicatat (Selesai - 2026-10-22)
+
+`selectstart` terpicu juga saat siswa sekadar mengklik teks untuk
+menempatkan kursor, bukan hanya saat menyeret seleksi. Selama ini kejadian
+itu memunculkan toast "Menyorot teks dinonaktifkan" dan menulis baris
+`selection_blocked` ke tabel `violations`, sehingga laporan pengawas
+dipenuhi false positive. Pencegahan seleksi sendiri sudah berlapis:
+`preventDefault()` di `guard.js` + `user-select: none` di `app.css`.
+
+### Keputusan yang dikunci
+
+- **Seleksi tetap diblokir, pencatatan dihentikan.** `selectstart` kini
+  bertanda `silent: true`: `preventDefault()` tetap jalan, tetapi tidak ada
+  toast dan tidak ada `throttle.record()`.
+- **Percobaan menyalin tetap dicatat.** `copy`, `cut`, `paste`, dan klik
+  kanan tidak berubah -- itu sinyal eksfiltrasi yang sebenarnya.
+- **`ViolationType::SelectionBlocked` dipertahankan sebagai LEGACY.**
+  Ada 19 baris historis di database; `Violation::violation_type` di-cast ke
+  enum, jadi menghapus case tanpa migrasi akan membuat halaman laporan
+  melempar `ValueError`. Filter laporan tetap bisa dipakai untuk riwayat.
+- **Tidak ada perubahan CSS/skema/route.** `user-select: none` dan
+  pengecualian `textarea` tetap persis seperti sebelumnya.
+
+### Berkas
+
+**Diubah:**
+`resources/js/exam/guard.js` (flag `silent` + handler),
+`app/Enums/ViolationType.php` (docblock legacy), `tasklist.md`.
+
+### Verifikasi
+
+`npm test` **28 lulus**, `npm run build` sukses, `php artisan test`
+**529 hijau / 2071 assertion**, `vendor/bin/pint --test` bersih. Alur
+`selectstart`: `preventDefault()` tetap dijalankan, lalu cabang `silent`
+melewati toast dan `throttle.record()`; 19 baris historis tetap dirender
+oleh case legacy.
