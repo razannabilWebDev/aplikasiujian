@@ -9,10 +9,19 @@
         yang Anda buat sendiri.
     </x-alert>
 
-    <div class="mt-6 grid gap-6 sm:grid-cols-3">
+    {{--
+      Dua kartu, bukan tiga. Kartu "Rata-rata Nilai" DIHAPUS (2026-10-23):
+      isinya hanya placeholder "—" dengan hint "Tersedia pada Fase 3 (PRD)",
+      padahal Fase 3 sudah selesai dan tidak pernah ada perhitungan
+      rata-rata guru di controller. Angka rata-rata yang sebenarnya
+      disajikan di halaman Rekap Nilai, jadi kartu itu hanya menjanjikan
+      data yang tidak pernah datang. Grid `sm:grid-cols-2` membuat dua
+      kartu yang tersisa mengisi baris penuh, pola yang sama dengan baris
+      kartu di dasbor siswa.
+    --}}
+    <div class="mt-6 grid gap-6 sm:grid-cols-2">
         <x-stat label="Soal Milik Saya" :value="$questionCount" hint="Termasuk yang diimpor dari Word" />
         <x-stat label="Total Ujian" :value="$examCount" tone="info" />
-        <x-stat label="Rata-rata Nilai" value="—" hint="Tersedia pada Fase 3 (PRD)" tone="success" />
     </div>
 
     {{--

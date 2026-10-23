@@ -128,6 +128,17 @@ The desktop application follows a two-part layout:
 └───────────────┴──────────────────────────────────────────┘
 ```
 
+### Persistent chrome
+
+-   The sidebar and the top/header area are persistent: they stay in
+    place and do not scroll together with the page content.
+-   Only the main content area scrolls.
+-   If the sidebar navigation is taller than the viewport, the
+    navigation list scrolls on its own; the logo block at the top and
+    the identity/Log Out block at the bottom remain visible.
+-   On mobile the sidebar becomes a drawer while the header stays
+    persistent at the top of the viewport.
+
 ### Sidebar
 
 Observed characteristics:

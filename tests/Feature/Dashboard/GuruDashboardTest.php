@@ -71,6 +71,26 @@ class GuruDashboardTest extends TestCase
             ->assertSee('XII-B');
     }
 
+    /**
+     * Regresi: kartu "Rata-rata Nilai" pada dasbor guru dihapus (2026-10-23).
+     *
+     * Isinya dulu hanya placeholder "—" dengan hint "Tersedia pada Fase 3
+     * (PRD)"; angka rata-rata yang sebenarnya ada di halaman Rekap Nilai.
+     * Assertion ini menjaga placeholder itu tidak muncul kembali.
+     */
+    public function test_kartu_placeholder_rata_rata_nilai_tidak_ditampilkan(): void
+    {
+        $guru = User::factory()->guru()->create();
+
+        $this->actingAs($guru)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('Soal Milik Saya')
+            ->assertSee('Total Ujian')
+            ->assertDontSee('Rata-rata Nilai')
+            ->assertDontSee('Tersedia pada Fase 3');
+    }
+
     public function test_kartu_tidak_menampilkan_ujian_guru_lain_dan_ujian_berlangsung(): void
     {
         $guru = User::factory()->guru()->create();

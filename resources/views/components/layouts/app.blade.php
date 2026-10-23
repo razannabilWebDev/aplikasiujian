@@ -9,6 +9,13 @@
 
   Bandingkan `layouts/guest` dan `layouts/exam`: ketiga layout berbagi
   token yang sama persis dari `resources/css/app.css`.
+
+  Chrome navigasi bersifat PERSISTEN: sidebar `sticky` di `lg`+ (lihat
+  `partials/sidebar.blade.php`) dan topbar `sticky` di semua breakpoint
+  (lihat `partials/topbar.blade.php`). Body tetap menjadi scroll container
+  -- sengaja TIDAK memakai shell `h-screen overflow-hidden`, karena
+  body-lock di `modal.js`/`sidebar.js` bergantung pada body sebagai
+  elemen yang digulir.
 --}}
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="h-full">
 <head>

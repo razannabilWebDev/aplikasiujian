@@ -13,6 +13,13 @@
   Perilaku mobile (drawer) diatur oleh `resources/js/sidebar.js`:
   tombol hamburgernya ada di `partials/topbar.blade.php`, sidebar ini
   sendiri hanya ikut di-toggle kelas transform-nya.
+
+  Desktop (`lg`+) sengaja `sticky top-0 h-screen`, bukan `static`: panel
+  navy tidak ikut tergulir bersama konten, sama seperti header ruang ujian.
+  Karena tingginya dikunci setinggi viewport, `<nav>` di bawah ini WAJIB
+  punya `overflow-y-auto` + `flex-1` (dan `<aside>` wajib `flex flex-col`)
+  supaya menu yang panjang atau layar yang pendek tetap bisa digulir
+  sendiri tanpa mendorong blok identitas/Log Out keluar layar.
 --}}
 @php
     $user = auth()->user();
@@ -33,7 +40,7 @@
 @endphp
 
 <aside id="app-sidebar"
-       class="fixed inset-y-0 left-0 z-50 w-64 -translate-x-full flex-col bg-brand text-white shadow-xl transition-transform duration-200 lg:static lg:z-auto lg:shrink-0 lg:translate-x-0 lg:shadow-none"
+       class="fixed inset-y-0 left-0 z-50 flex w-64 -translate-x-full flex-col bg-brand text-white shadow-xl transition-transform duration-200 lg:sticky lg:top-0 lg:z-auto lg:h-screen lg:shrink-0 lg:translate-x-0 lg:shadow-none"
        data-sidebar aria-label="Navigasi utama">
     <div class="flex h-16 items-center gap-2.5 border-b border-white/10 px-6">
         <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-white p-1.5">

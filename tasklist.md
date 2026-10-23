@@ -4763,3 +4763,112 @@ dipenuhi false positive. Pencegahan seleksi sendiri sudah berlapis:
 `selectstart`: `preventDefault()` tetap dijalankan, lalu cabang `silent`
 melewati toast dan `throttle.record()`; 19 baris historis tetap dirender
 oleh case legacy.
+
+---
+
+## Sidebar & Topbar Persisten Saat Konten Digulir (Selesai - 2026-10-23)
+
+Sidebar navy dan topbar ikut ter-scroll keluar layar saat halaman panjang
+dibuka (mis. `users/index`, `reports/violations`). Permintaan: keduanya
+tetap terlihat selama konten digulir, juga di ponsel.
+
+### Keputusan yang dikunci
+
+- **`position: sticky`, bukan shell `h-screen overflow-hidden`.** Body
+  tetap menjadi scroll container, jadi body-lock yang sudah ada
+  (`modal.js` dan `sidebar.js` memakai `body.overflow-hidden`) tetap
+  menghentikan scroll latar. Memindahkan scroll ke `<main>` akan membuat
+  lock itu tidak lagi berfungsi.
+- **Sidebar `lg:sticky lg:top-0 lg:h-screen`** (menggantikan `lg:static`).
+  `h-screen` mengunci tinggi panel setinggi viewport; `top-0` menahannya
+  selama body digulir. Mobile TIDAK berubah: tetap drawer `fixed
+  inset-y-0 z-50 -translate-x-full`.
+- **`<aside>` kini `flex` (bukan hanya `flex-col`).** Sebelumnya `flex-1`
+  di `<nav>` tidak pernah berlaku karena tidak ada `display: flex`;
+  sekarang `<nav class="flex-1 overflow-y-auto">` benar-benar menjadi
+  area gulir internal, sehingga di layar pendek menu tetap bisa diakses
+  dan blok identitas/Log Out tidak terdorong keluar layar.
+- **Topbar `sticky top-0 z-30 shrink-0`, berlaku di semua breakpoint.**
+  `z-30` di atas konten tetapi di bawah overlay drawer (`z-40`), modal
+  (`z-40`), sidebar & toast (`z-50`) -- drawer ponsel tetap menutupi
+  navbar. `bg-neutral` sudah solid di mode terang/gelap, jadi konten
+  tidak tembus. `shrink-0` menjaga tinggi `h-16` tetap utuh walau kolom
+  kanan menjadi flex column.
+- **Tidak ada perubahan skema, route, controller, atau logika ujian.**
+  Aturan `@media print` yang menyembunyikan `#app-sidebar`/`#app-topbar`
+  tetap berlaku apa adanya.
+- **Perilaku didokumentasikan** di `DESIGN_SYSTEM.md` § 4 ("Persistent
+  chrome") sebagai aturan layout, bukan gaya visual baru.
+
+### Berkas
+
+**Diubah:**
+`resources/views/partials/sidebar.blade.php` (kelas sticky + `flex`),
+`resources/views/partials/topbar.blade.php` (kelas sticky `z-30`),
+`resources/views/components/layouts/app.blade.php` (docblock scroll
+container), `DESIGN_SYSTEM.md` (§ 4 Persistent chrome), `tasklist.md`.
+
+### Verifikasi
+
+`npm run build` sukses -- CSS hasil build memuat `.sticky`, `.top-0`,
+`.z-30`, `.shrink-0`, `.lg\:sticky`, `.lg\:h-screen`, `.lg\:top-0`.
+`php artisan view:cache` sukses dan `php artisan test`
+**529 hijau / 2071 assertion**. `vendor/bin/pint --test` masih melaporkan
+`app/Models/Exam.php` (berkas PHP yang TIDAK disentuh pada tugas ini;
+kegagalan sudah ada sebelum perubahan), sementara seluruh berkas lain
+bersih.
+
+---
+
+## Kartu "Rata-rata Nilai" Dasbor Guru Dihapus (Selesai - 2026-10-23)
+
+Dasbor guru menampilkan tiga kartu statistik, dan yang ketiga berbunyi
+"Rata-rata Nilai" dengan angka "—" serta hint "Tersedia pada Fase 3
+(PRD)". Itu placeholder yang tidak pernah menjadi data nyata: controller
+hanya mengirim `questionCount` dan `examCount`, tidak ada perhitungan
+rata-rata untuk guru sama sekali. Fase 3 sendiri sudah selesai, jadi
+janji "tersedia pada Fase 3" berubah menjadi informasi yang menyesatkan.
+
+### Keputusan yang dikunci
+
+- **Kartu dihapus, bukan diisi angka.** Angka rata-rata yang sebenarnya
+  sudah punya rumah: halaman Rekap Nilai (`/reports`), lengkap dengan
+  filter kelas/ujian. Menghitung rata-rata baru di dasbor berarti
+  menduplikasi metrik yang sudah ada.
+- **Grid `sm:grid-cols-3` -> `sm:grid-cols-2`.** Dua kartu tersisa
+  ("Soal Milik Saya", "Total Ujian") mengisi baris penuh, pola yang sama
+  dengan baris kartu di dasbor siswa. Tidak ada slot kosong yang
+  menyiratkan "kartu ketiga hilang".
+- **Tidak ada perubahan backend.** `DashboardController::index()` tidak
+  menyentuh rata-rata; tidak ada query, route, atau skema yang dibuang.
+  Dasbor siswa (`averageScore`, `averageHidden`) dan detail rekap tidak
+  berubah -- rata-rata di sana memang data nyata dengan aturan visibilitas
+  `exams.show_score`.
+- **Test regresi ditambahkan** supaya placeholder itu tidak muncul lagi.
+- **DESIGN_SYSTEM.md tidak diubah.** § 7 hanya mewajibkan adanya kartu
+  statistik; tidak menetapkan jumlah atau isinya.
+
+### Berkas
+
+**Diubah:**
+`resources/views/dashboard/guru.blade.php` (hapus `<x-stat>` ketiga +
+grid dua kolom + komentar alasan), `tests/Feature/Dashboard/GuruDashboardTest.php`
+(test `test_kartu_placeholder_rata_rata_nilai_tidak_ditampilkan`),
+`tasklist.md`.
+
+### Verifikasi
+
+`php artisan test --filter=GuruDashboardTest` **3 hijau / 19 assertion**
+(termasuk test regresi baru), lalu `php artisan test`
+**530 hijau / 2076 assertion**. `php artisan view:cache` sukses,
+`npm run build` sukses, `vendor/bin/pint --test
+tests/Feature/Dashboard/GuruDashboardTest.php` bersih.
+
+Catatan build: CSS hasil build turun dari 82,37 kB menjadi 65,78 kB
+setelah `view:cache` lalu `npm run build`. Penyebabnya bukan perubahan
+tugas ini: `resources/css/app.css` ikut memindai
+`storage/framework/views/*.php`, dan sebelum cache diperbarui berkas
+tampilan lama (era UI pra-DESIGN_SYSTEM) masih ikut terbaca sehingga
+banyak kelas mati masuk ke hasil build. Tidak ada kelas yang dipakai
+sekarang yang hilang -- `.sticky`, `.z-30`, `.lg\:sticky`,
+`.lg\:h-screen`, dan `.sm\:grid-cols-2` sudah dicek ada di CSS baru.

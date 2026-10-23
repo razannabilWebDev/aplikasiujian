@@ -3,8 +3,15 @@
 @endphp
 
 {{-- `id` untuk hook `@media print` (lihat blok print di resources/css/app.css):
-     topbar adalah chrome navigasi dan tidak boleh ikut tercetak. --}}
-<header id="app-topbar" class="flex h-16 items-center justify-between gap-4 border-b border-line bg-neutral px-4 lg:px-10">
+     topbar adalah chrome navigasi dan tidak boleh ikut tercetak.
+
+     `sticky top-0` + `shrink-0` membuat navbar tetap terlihat saat konten
+     digulir, di semua breakpoint (sidebar sendiri `sticky` hanya di `lg`+).
+     `z-30` sengaja dipilih: di atas konten, tetapi di bawah overlay drawer
+     (`z-40`), modal (`z-40`), sidebar & toast (`z-50`) -- jadi membuka
+     drawer di ponsel tetap menutupi topbar. Latar `bg-neutral` solid di
+     mode terang maupun gelap, sehingga konten tidak tembus di bawahnya. --}}
+<header id="app-topbar" class="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-line bg-neutral px-4 lg:px-10">
     {{-- Breadcrumb + identitas pengguna --}}
     <div class="flex min-w-0 items-center gap-3">
         {{-- Tombol hamburger: hanya muncul di bawah `lg`, membuka drawer
