@@ -2,6 +2,7 @@
     'labels' => [],
     'selected' => [],
     'locked' => false,
+    'id' => 'new_classes',
 ])
 
 @php
@@ -86,7 +87,7 @@
         <div class="{{ $knownLabels !== [] ? 'mt-3' : '' }}">
             <input type="text"
                    name="new_classes"
-                   id="new_classes"
+                   id="{{ $id }}"
                    maxlength="255"
                    placeholder="{{ $knownLabels !== [] ? 'Tambah kelas lain, pisahkan koma…' : 'mis. X-A, X-B' }}"
                    value="{{ $typed }}"

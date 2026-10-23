@@ -6,7 +6,10 @@
                subtitle="Kelola butir soal milik Anda sendiri — pilihan ganda maupun uraian.">
     <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
         <p class="text-sm text-secondary">
-            {{ $questions->total() }} soal @if ($user->isGuru()) yang Anda buat @endif
+            {{ $totalQuestions }} soal dalam {{ $subjectGroups->total() }} mapel
+            @if ($user->isGuru())
+                milik Anda
+            @endif
         </p>
         <div class="flex flex-wrap items-center gap-2">
             <x-button :href="route('questions.import', request()->query())" variant="secondary">
@@ -82,7 +85,7 @@
     </form>
 
     <x-card :padded="false" class="overflow-hidden">
-        @if ($questions->isEmpty())
+        @if ($subjectGroups->isEmpty())
             <div class="flex flex-col items-center gap-2 px-6 py-14 text-center">
                 <x-icon name="question" class="h-10 w-10 text-secondary/60" />
                 <p class="font-medium">Belum ada soal yang cocok.</p>
@@ -92,77 +95,126 @@
                 </p>
             </div>
         @else
-            <div class="overflow-x-auto">
+            {{-- Tanpa JavaScript panel tetap bisa dibaca: baris mapel memang
+                 tidak bisa dibuka-tutup, jadi seluruh panel ditampilkan.
+                 Tombol "Ubah" di dalamnya adalah tautan biasa ke halaman
+                 edit penuh. --}}
+            <noscript>
+                <style>[data-subject-panel][hidden] { display: table-row !important; }</style>
+            </noscript>
+
+            <div class="overflow-x-auto" data-question-groups>
                 <table class="w-full text-left text-sm">
                     <thead>
                         <tr class="border-b border-line text-caption uppercase tracking-wider text-secondary">
-                            <th class="py-3 pl-6 pr-4 font-semibold">Soal</th>
-                            <th class="py-3 pr-4 font-semibold">Mapel</th>
-                            <th class="py-3 pr-4 font-semibold">Kategori</th>
-                            <th class="py-3 pr-4 font-semibold">Kelas</th>
-                            <th class="py-3 pr-4 font-semibold">Jenis</th>
-                            <th class="py-3 pr-4 font-semibold">Poin</th>
+                            <th class="py-3 pl-6 pr-4 font-semibold">Mapel</th>
+                            <th class="py-3 pr-4 font-semibold">Jumlah Soal</th>
+                            <th class="py-3 pr-4 font-semibold">Komposisi</th>
                             <th class="py-3 pr-6 text-right font-semibold">Aksi</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-line">
-                        @foreach ($questions as $question)
+
+                    @foreach ($subjectGroups as $group)
+                        @php
+                            $groupQuestions = $questionsBySubject->get($group->id, collect());
+                            $panelId = 'subject-panel-'.$group->id;
+                        @endphp
+
+                        <tbody class="border-b border-line last:border-0" data-subject-group>
                             <tr class="align-top transition-colors hover:bg-muted/40">
                                 <td class="py-3 pl-6 pr-4">
-                                    {{-- Data sudah disanitasi saat simpan; display() =
-                                         pagar kedua untuk data lama. Pembungkus
-                                     harus `<div>`, bukan `<p>`: sanitizer mengizinkan
-                                     tag `<p>` dan peramban menutup `<p>` luar saat
-                                     bertemu `<p>` dalam, sehingga `line-clamp-2` di
-                                     sini ikut mati. Dikunci
-                                     `QuestionTextRenderContractTest`. --}}
-                                    <div class="line-clamp-2 max-w-md leading-relaxed">
-                                        {!! \App\Support\HtmlSanitizer::display($question->text) !!}
-                                    </div>
+                                    <button type="button"
+                                            data-subject-toggle
+                                            aria-expanded="false"
+                                            aria-controls="{{ $panelId }}"
+                                            class="flex w-full items-center gap-2 rounded-md text-left">
+                                        <x-icon name="chevron-right"
+                                                class="h-4 w-4 shrink-0 text-secondary transition-transform"
+                                                data-subject-chevron />
+                                        <span class="min-w-0">
+                                            <span class="block truncate font-medium">{{ $group->name }}</span>
+                                            @if ($group->code)
+                                                <span class="block text-caption text-secondary">{{ $group->code }}</span>
+                                            @endif
+                                        </span>
+                                    </button>
                                 </td>
-                                <td class="py-3 pr-4 text-secondary">{{ $question->subject?->name }}</td>
                                 <td class="py-3 pr-4 text-secondary">
-                                    {{ $question->category ?: '—' }}
+                                    <span data-subject-count="total">{{ $group->questions_count }} soal</span>
                                 </td>
-                                <td class="py-3 pr-4">
-                                    <x-class-tags :labels="$question->classTags->pluck('class_name')->all()" />
+                                <td class="py-3 pr-4 text-secondary">
+                                    <span data-subject-count="pg">PG {{ $group->multiple_choice_count }}</span>
+                                    <span aria-hidden="true">·</span>
+                                    <span data-subject-count="essay">Uraian {{ $group->essay_count }}</span>
                                 </td>
-                                <td class="py-3 pr-4">
-                                    @if ($question->isMultipleChoice())
-                                        <x-badge variant="primary">PG</x-badge>
-                                    @else
-                                        <x-badge variant="neutral">Uraian</x-badge>
-                                    @endif
-                                </td>
-                                <td class="py-3 pr-4">{{ $question->default_points }}</td>
-                                <td class="py-3 pr-6">
-                                    <div class="flex items-center justify-end gap-1">
-                                        <a href="{{ route('questions.edit', $question) }}"
-                                           class="flex h-9 w-9 items-center justify-center rounded-md text-secondary transition-colors hover:bg-muted hover:text-primary"
-                                           aria-label="Ubah soal">
-                                            <x-icon name="edit" class="h-4 w-4" />
-                                        </a>
-                                        <form method="POST" action="{{ route('questions.destroy', $question) }}" class="inline">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button type="submit"
-                                                    data-confirm="Hapus soal ini? Soal yang sudah terpasang di ujian ikut disembunyikan."
-                                                    class="flex h-9 w-9 items-center justify-center rounded-md text-secondary transition-colors hover:bg-danger/10 hover:text-danger"
-                                                    aria-label="Hapus soal">
-                                                <x-icon name="trash" class="h-4 w-4" />
-                                            </button>
-                                        </form>
-                                    </div>
+                                <td class="py-3 pr-6 text-right">
+                                    <button type="button"
+                                            data-subject-toggle
+                                            aria-expanded="false"
+                                            aria-controls="{{ $panelId }}"
+                                            class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-label font-semibold text-secondary transition-colors hover:bg-muted hover:text-primary">
+                                        <span data-subject-action-label>Buka</span>
+                                        <x-icon name="chevron-down" class="h-4 w-4" />
+                                    </button>
                                 </td>
                             </tr>
-                        @endforeach
-                    </tbody>
+
+                            <tr id="{{ $panelId }}" data-subject-panel hidden>
+                                <td colspan="4" class="bg-muted/20 px-6 py-4">
+                                    @if ($groupQuestions->isEmpty())
+                                        <p class="text-sm text-secondary">
+                                            Tidak ada soal yang cocok dengan filter di mapel ini.
+                                        </p>
+                                    @else
+                                        <ul class="space-y-3">
+                                            @foreach ($groupQuestions as $question)
+                                                <li class="rounded-md border border-line bg-neutral"
+                                                    data-question-item
+                                                    data-question-id="{{ $question->id }}">
+                                                    <div class="flex items-start gap-3 px-4 py-3">
+                                                        <span class="mt-0.5 w-6 shrink-0 text-caption font-semibold text-secondary">
+                                                            {{ $loop->iteration }}.
+                                                        </span>
+                                                        <div class="min-w-0 flex-1">
+                                                            @include('questions.partials.question-summary', [
+                                                                'question' => $question,
+                                                            ])
+                                                        </div>
+                                                    </div>
+
+                                                    {{-- Tempat form cepat; diisi lazy oleh
+                                                         resources/js/questions/index.js. --}}
+                                                    <div id="question-inline-slot-{{ $question->id }}"
+                                                         data-inline-form-slot
+                                                         hidden
+                                                         class="border-t border-line px-4 py-4"></div>
+                                                </li>
+                                            @endforeach
+                                        </ul>
+
+                                        <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+                                            <p class="max-w-xl text-caption text-secondary">
+                                                Perubahan di form yang terbuka belum tersimpan sampai Anda menekan
+                                                <span class="font-medium text-primary">Simpan</span> atau
+                                                <span class="font-medium text-primary">Simpan Semua</span>.
+                                            </p>
+                                            <x-button type="button" variant="secondary" data-inline-save-all hidden>
+                                                Simpan Semua
+                                            </x-button>
+                                        </div>
+                                    @endif
+                                </td>
+                            </tr>
+                        </tbody>
+                    @endforeach
                 </table>
             </div>
 
             <div class="border-t border-line px-6 py-4">
-                {{ $questions->links() }}
+                {{ $subjectGroups->links() }}
             </div>
         @endif
     </x-card>
+
+    @vite('resources/js/questions/index.js')
 </x-layouts.app>

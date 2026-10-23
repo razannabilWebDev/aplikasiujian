@@ -289,6 +289,7 @@ Route::middleware('auth')->group(function (): void {
                 Route::post('import/preview', [QuestionImportController::class, 'store'])->name('import.store');
 
                 Route::get('{question}/edit', [QuestionController::class, 'edit'])->name('edit');
+                Route::get('{question}/inline-form', [QuestionController::class, 'inlineForm'])->name('inline-form');
                 Route::put('{question}', [QuestionController::class, 'update'])->name('update');
                 Route::delete('{question}', [QuestionController::class, 'destroy'])->name('destroy');
             });

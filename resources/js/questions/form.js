@@ -35,6 +35,13 @@ function initQuestionForm(form) {
 
         // Sinkronisasi terakhir saat submit (jaga-jaga event `input` terlewat).
         form.addEventListener('submit', rte.sync);
+
+        /*
+         * Form inline disimpan lewat fetch() (bukan submit native), jadi
+         * `resources/js/questions/index.js` perlu memanggil sinkronisasi ini
+         * secara eksplisit sebelum FormData dibaca.
+         */
+        form.syncRte = rte.sync;
     }
 
     /** Bacaan tunggal: baris mana yang sedang terlihat. */

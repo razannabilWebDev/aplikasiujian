@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Enums\QuestionType;
 use App\Http\Requests\Question\StoreQuestionRequest;
 use App\Http\Requests\Question\UpdateQuestionRequest;
 use App\Models\Question;
@@ -11,6 +12,8 @@ use App\Models\Subject;
 use App\Services\ClassTagService;
 use App\Services\QuestionBankService;
 use App\Support\ClassLabel;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -28,6 +31,10 @@ class QuestionController extends Controller
 
     /**
      * Daftar soal + filter (kata kunci, mata pelajaran, kategori, kelas).
+     *
+     * Sejak revisi Bank Soal, tabel dikelompokkan per MATA PELAJARAN:
+     * satu baris = satu mapel, lalu panel di bawahnya memuat soal-soal
+     * mapel tersebut (bisa langsung diedit tanpa pindah halaman).
      */
     public function index(Request $request): View
     {
@@ -37,31 +44,59 @@ class QuestionController extends Controller
         // form GET (x-input dan <select> merender nilainya lewat old()).
         $request->flash();
 
-        $questions = Question::query()
-            ->with('subject')
-            // Badge kelas dirender per baris. Tanpa eager load, 15 baris
-            // pada satu halaman berarti 15 query tambahan.
-            ->with('classTags')
-            ->when(
-                $user->isGuru(),
-                fn ($query) => $query->where('created_by', $user->id),
-            )
-            ->when(
-                $request->filled('subject') && is_numeric($request->query('subject')),
-                fn ($query) => $query->ofSubject((int) $request->query('subject')),
-            )
-            ->when(
-                $request->filled('category'),
-                fn ($query) => $query->where('category', (string) $request->query('category')),
-            )
-            ->when(
-                $request->filled('class'),
-                fn ($query) => $this->classTags->filterQuestions($query, $request->query('class')),
-            )
-            ->search((string) $request->query('q'))
-            ->orderByDesc('id')
-            ->paginate(15)
+        /*
+         * Satu closure filter dipakai tiga kali — daftar mapel, hitungan
+         * total/PG/uraian, dan daftar soal di dalam panel — supaya angka di
+         * baris mapel tidak pernah berbeda dari jumlah kartu soal yang
+         * terlihat saat panel dibuka.
+         */
+        $filter = function (Builder $query) use ($user, $request): Builder {
+            return $query
+                ->when(
+                    $user->isGuru(),
+                    fn (Builder $scoped) => $scoped->where('created_by', $user->id),
+                )
+                ->when(
+                    $request->filled('subject') && is_numeric($request->query('subject')),
+                    fn (Builder $scoped) => $scoped->ofSubject((int) $request->query('subject')),
+                )
+                ->when(
+                    $request->filled('category'),
+                    fn (Builder $scoped) => $scoped->where('category', (string) $request->query('category')),
+                )
+                ->when(
+                    $request->filled('class'),
+                    fn (Builder $scoped) => $this->classTags->filterQuestions($scoped, $request->query('class')),
+                )
+                ->search((string) $request->query('q'));
+        };
+
+        $subjectGroups = Subject::query()
+            ->whereHas('questions', $filter)
+            ->withCount(['questions' => $filter])
+            ->withCount([
+                'questions as multiple_choice_count' => fn (Builder $query): Builder => $filter($query)
+                    ->where('type', QuestionType::MultipleChoice->value),
+                'questions as essay_count' => fn (Builder $query): Builder => $filter($query)
+                    ->where('type', QuestionType::Essay->value),
+            ])
+            ->orderBy('name')
+            ->paginate(10)
             ->withQueryString();
+
+        /*
+         * Semua soal untuk mapel di halaman ini dimuat dalam SATU query lalu
+         * dikelompokkan di PHP (bukan satu query per mapel). Badge kelas
+         * ikut eager-load supaya tidak ada query per baris — angka ini
+         * dikunci `QuestionClassTagTest`.
+         */
+        $questionsBySubject = Question::query()
+            ->with('classTags')
+            ->whereIn('subject_id', $subjectGroups->pluck('id'))
+            ->tap($filter)
+            ->orderBy('id')
+            ->get()
+            ->groupBy('subject_id');
 
         $subjects = Subject::query()->orderBy('name')->get();
 
@@ -76,7 +111,9 @@ class QuestionController extends Controller
             ->pluck('category');
 
         return view('questions.index', [
-            'questions' => $questions,
+            'subjectGroups' => $subjectGroups,
+            'questionsBySubject' => $questionsBySubject,
+            'totalQuestions' => Question::query()->tap($filter)->count(),
             'subjects' => $subjects,
             'categories' => $categories,
             'classLabels' => $this->classTags->knownLabels(),
@@ -123,8 +160,13 @@ class QuestionController extends Controller
 
     /**
      * Simpan perubahan soal.
+     *
+     * Dipakai dua jalur yang sama-sama divalidasi UpdateQuestionRequest:
+     *  - submit normal dari halaman Ubah / form inline tanpa JS → redirect;
+     *  - AJAX dari form inline → JSON berisi ringkasan baru supaya kartu
+     *    soal bisa diperbarui tanpa reload dan tanpa menutup form lain.
      */
-    public function update(UpdateQuestionRequest $request, Question $question): RedirectResponse
+    public function update(UpdateQuestionRequest $request, Question $question): RedirectResponse|JsonResponse
     {
         $this->authorize('update', $question);
 
@@ -134,9 +176,50 @@ class QuestionController extends Controller
             $request->file('image'),
         );
 
+        if ($request->expectsJson()) {
+            $question->refresh()->load(['classTags', 'subject']);
+
+            return response()->json([
+                'message' => 'Soal berhasil diperbarui.',
+                // Dirender server-side dari partial yang sama dengan daftar,
+                // jadi format badge/kelas di DOM tidak pernah berbeda dari
+                // hasil reload.
+                'summary_html' => view('questions.partials.question-summary', [
+                    'question' => $question,
+                ])->render(),
+            ]);
+        }
+
         return redirect()
             ->route('questions.index')
             ->with('success', 'Soal berhasil diperbarui.');
+    }
+
+    /**
+     * Form ubah cepat untuk panel Bank Soal (dimuat lazy oleh
+     * `resources/js/questions/index.js`).
+     *
+     * Field mapel sengaja read-only: soal dikelompokkan per mapel, jadi
+     * memindahkannya dari panel akan membuat baris dan hitungan di halaman
+     * tidak lagi cocok dengan isi panel. Pindah mapel tetap bisa lewat
+     * halaman Ubah penuh.
+     */
+    public function inlineForm(Question $question): View
+    {
+        $this->authorize('update', $question);
+
+        $question->loadMissing(['classTags', 'subject']);
+
+        return view('questions.inline-form', [
+            'question' => $question,
+            // Label milik soal ini ikut dimasukkan supaya kelas yang hanya
+            // dipakai satu soal tetap bisa dibatalkan centangnya.
+            'classLabels' => ClassLabel::merge(
+                $this->classTags->knownLabels(),
+                $question->classTags->pluck('class_name')->all(),
+            ),
+            'selectedClasses' => $this->classTags->labelsOf($question),
+        ]);
     }
 
     /**

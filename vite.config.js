@@ -14,6 +14,7 @@ export default defineConfig({
                 'resources/js/app.js',
                 'resources/js/exam/room.js',
                 'resources/js/questions/form.js',
+                'resources/js/questions/index.js',
                 'resources/js/questions/import.js',
                 'resources/js/exams/form.js',
                 'resources/js/users/form.js',
