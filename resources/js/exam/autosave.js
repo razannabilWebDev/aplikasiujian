@@ -112,6 +112,18 @@ export function createAutosave(options) {
     /** @type {Map<number, {questionId: number, answer: string|null, isDoubtful: boolean}>} */
     const essayPending = new Map();
 
+    /**
+     * questionId -> payload terakhir yang BELUM dikonfirmasi server.
+     *
+     * Dipakai `snapshotDrafts()` saat sesi dikunci: kalau flush gagal,
+     * `room.js` menyimpannya di localStorage dan mengirim ulang setelah
+     * guru membuka kunci. Entri dihapus hanya setelah server menerima
+     * payload yang sama.
+     *
+     * @type {Map<number, {questionId: number, answer: string|null, isDoubtful: boolean, key: string}>}
+     */
+    const drafts = new Map();
+
     let closed = false;
     let lastFailureToast = 0;
 
@@ -282,7 +294,7 @@ export function createAutosave(options) {
                 return { ok: true };
             } catch (error) {
                 if (isTerminal(error)) {
-                    // 401/403/409: halaman ini sudah tidak berguna lagi.
+                    // 401/403/409/423: halaman ini sudah tidak berguna lagi.
                     reportTerminal(error);
                     closed = true;
                     onTerminal?.();
@@ -361,7 +373,10 @@ export function createAutosave(options) {
      */
     function queue(questionId, answer, isDoubtful) {
         const payload = { questionId, answer, isDoubtful };
+        const key = payloadKey(answer, isDoubtful);
         const previous = chains.get(questionId) ?? Promise.resolve({ ok: true });
+
+        drafts.set(questionId, { questionId, answer, isDoubtful, key });
 
         const next = previous
             // Kegagalan sebelumnya tidak boleh memblokir rantai: siswa
@@ -369,6 +384,18 @@ export function createAutosave(options) {
             // mengirimnya.
             .catch(() => ({ ok: false }))
             .then(() => attempt(questionId, payload));
+
+        next.then((result) => {
+            if (!result?.ok) {
+                return;
+            }
+
+            const current = drafts.get(questionId);
+
+            if (current?.key === key) {
+                drafts.delete(questionId);
+            }
+        });
 
         chains.set(questionId, next);
 
@@ -466,10 +493,19 @@ export function createAutosave(options) {
         const schedule = () => {
             window.clearTimeout(essayTimers.get(questionId));
 
+            const isDoubtful = readIsDoubtful(questionId);
+
             essayPending.set(questionId, {
                 questionId,
                 answer: textarea.value,
-                isDoubtful: readIsDoubtful(questionId),
+                isDoubtful,
+            });
+
+            drafts.set(questionId, {
+                questionId,
+                answer: textarea.value,
+                isDoubtful,
+                key: payloadKey(textarea.value, isDoubtful),
             });
 
             essayTimers.set(
@@ -610,6 +646,74 @@ export function createAutosave(options) {
 
         isClosed() {
             return closed;
+        },
+
+        /**
+         * Payload yang belum dikonfirmasi server, untuk disimpan lokal
+         * sebelum sesi dikunci.
+         *
+         * @returns {Array<{questionId: number, answer: string|null, isDoubtful: boolean}>}
+         */
+        snapshotDrafts() {
+            return [...drafts.values()].map(({ questionId, answer, isDoubtful }) => ({
+                questionId,
+                answer,
+                isDoubtful,
+            }));
+        },
+
+        /**
+         * Kembalikan draf yang gagal terkirim SEBELUM sesi terkunci.
+         * Dipanggil sekali saat ruang ujian dimuat ulang setelah token
+         * pelepasan diterima.
+         *
+         * @param {Array<{questionId: number, answer: string|null, isDoubtful: boolean}>} entries
+         */
+        restoreDrafts(entries) {
+            if (!Array.isArray(entries)) {
+                return;
+            }
+
+            entries.forEach((entry) => {
+                const questionId = Number(entry?.questionId);
+
+                if (!Number.isFinite(questionId)) {
+                    return;
+                }
+
+                const block = blockOf(questionId);
+
+                if (!block) {
+                    return;
+                }
+
+                const answer = entry.answer ?? null;
+                const isDoubtful = Boolean(entry.isDoubtful);
+
+                const textarea = block.querySelector('[data-essay]');
+
+                if (textarea && typeof answer === 'string') {
+                    textarea.value = answer;
+                }
+
+                block.querySelectorAll('[data-option] input[type="radio"]').forEach((input) => {
+                    input.checked = answer !== null && input.value === answer;
+                });
+
+                const selected = block.querySelector('[data-option] input:checked');
+
+                if (selected) {
+                    paintOptionHighlight(block, selected.value);
+                }
+
+                const doubtful = block.querySelector('[data-doubtful]');
+
+                if (doubtful) {
+                    doubtful.checked = isDoubtful;
+                }
+
+                queue(questionId, answer, isDoubtful);
+            });
         },
     };
 }

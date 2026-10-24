@@ -28,6 +28,13 @@ enum ViolationType: string
 {
     case TabSwitch = 'tab_switch';
     case FullscreenExit = 'fullscreen_exit';
+
+    /**
+     * Halaman ujian tidak terlihat terlalu lama (fallback iOS / peramban
+     * tanpa Fullscreen API). Dipisahkan dari `TabSwitch` karena jenis ini
+     * ikut menghitung ambang kunci, sedangkan `TabSwitch` hanya audit.
+     */
+    case VisibilityExit = 'visibility_exit';
     case RightClick = 'right_click';
     case Copy = 'copy';
     case TextCut = 'text_cut';
@@ -68,6 +75,7 @@ enum ViolationType: string
         return match ($this) {
             self::TabSwitch => 'Pindah Tab',
             self::FullscreenExit => 'Keluar Layar Penuh',
+            self::VisibilityExit => 'Halaman Ujian Tidak Terlihat',
             self::RightClick => 'Klik Kanan',
             self::Copy => 'Copy',
             self::TextCut => 'Memotong Teks',
@@ -88,7 +96,8 @@ enum ViolationType: string
     public function weight(): int
     {
         return match ($this) {
-            self::TabSwitch, self::FullscreenExit, self::WindowBlur, self::Devtools => 1,
+            self::TabSwitch, self::FullscreenExit, self::VisibilityExit,
+            self::WindowBlur, self::Devtools => 1,
             self::RightClick, self::Copy, self::TextCut, self::Paste,
             self::SelectionBlocked, self::ScreenshotAttempt => 0,
         };

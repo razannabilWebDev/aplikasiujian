@@ -9,29 +9,24 @@
  *      Satu-satunya jalan menutupnya adalah menekan tombol, karena
  *      `requestFullscreen()` WAJIB dipicu user gesture (klik) -- tidak
  *      ada yang bisa dilakukan peramban di belakang layar untuk ini.
- *      Kalau permintaan ditolak (kebijakan peramban, mode tamu), gerbang
- *      tetap ditutup: siswa melanjutkan ujian tanpa fullscreen, tapi
- *      jalur deteksi `guard.js` (F11, pindah tab, blur) tetap hidup.
+ *      MASUK pertama ini BUKAN pelanggaran.
  *
  *   2. MODAL PAKSA KEMBALI (#exam-fullscreen-exit)
- *      Muncul setiap kali siswa keluar dari fullscreen yang SUDAH PERNAH
- *      dimasuki. Tidak bisa ditutup lewat Escape, backdrop, atau klik di
- *      luar panel -- hanya tombol "Kembali ke Layar Penuh". Kalau
- *      peramban menolak permintaan ulangnya, modal ditutup supaya siswa
- *      tidak terkunci di luar ujian, tapi kegagalannya dicatat lewat
- *      `onResumeDenied` (guard.js tetap mengirim `fullscreen_exit` bobot 1
- *      lewat throttle global yang sama).
+ *      Muncul setiap kali siswa keluar dari fullscreen. Peristiwa keluar
+ *      langsung dilaporkan ke server lewat `onExit`, BUKAN menunggu
+ *      tombol ditekan: server yang memutuskan peringatan atau kunci,
+ *      dan keputusan itu tidak boleh bergantung pada siswa menekan
+ *      tombol "Kembali ke Layar Penuh".
  *
  * PERANGKAT TANPA FULLSCREEN (iPhone / iOS WebView / `Permissions-Policy`
- * yang melarang): modul ini SENYAP -- `document.fullscreenEnabled` false,
- * tidak ada gerbang, tidak ada modal, ujian berjalan normal. Fitur lain
- * (watermark, deteksi pindah tab, blokir cetak) tidak bergantung pada
- * sini. Keputusan: mengizinkan ujian tanpa peringatan, bukan menolak
- * siswa karena batasan perangkat yang tidak bisa ia ubah.
+ * yang melarang): modul ini beralih ke `visibilitychange`. Halaman yang
+ * tersembunyi >= 1,5 detik dihitung sebagai satu pelanggaran; getaran
+ * singkat (< 1,5 detik) hanya masuk audit. Ambang kuncinya sama:
+ * peristiwa pertama peringatan, peristiwa kedua menghentikan sesi.
  *
- * Modul ini TIDAK mengirim apa pun ke server sendiri-sendiri: pencatatan
- * pelanggaran tetap sepenuhnya milik `guard.js` supaya ada SATU antrean
- * dan SATU throttle untuk seluruh endpoint violation.
+ * Modul ini TIDAK mengirim apa pun sendiri: `room.js` yang menyediakan
+ * `onExit` (flush auto-save lalu POST .../exit) supaya hanya ada SATU
+ * jalur pelaporan untuk kedua strategi.
  */
 
 const GATE_ID = 'exam-fullscreen-gate';
@@ -39,17 +34,32 @@ const EXIT_ID = 'exam-fullscreen-exit';
 
 const TRIGGER_SELECTOR = '[data-exam-fullscreen-enter]';
 
+const VISIBILITY_MIN_MS = 1500;
+
 /**
- * Pasang penjaga layar penuh.
- *
- * @param {{onResumeDenied?: (() => void)|null}} options callback saat
- *   peramban menolak memaksa kembali ke layar penuh (biasanya karena
- *   gesture sudah kadaluarsa) -- dipakai `room.js` meneruskannya ke
- *   `guard.record('fullscreen_exit')`.
- * @returns {{stop: () => void}|null} null kalau tidak didukung /
- *   markup dialog tidak ada, supaya `room.js` cukup cek sekali.
+ * @param {{
+ *   onExit?: ((payload: Object) => Promise<Object|null>)|null,
+ *   onReturn?: ((info: {violationId: number|null, durationMs: number|null}) => void)|null,
+ *   onLocked?: ((result: Object|null) => void)|null,
+ *   onWarning?: ((result: Object|null) => void)|null,
+ *   onResumeDenied?: (() => void)|null,
+ * }} options
+ * @returns {{stop: () => void}|null}
  */
-export function installFullscreenGuard({ onResumeDenied = null } = {}) {
+export function installFullscreenGuard({
+    onExit = null,
+    onReturn = null,
+    onLocked = null,
+    onWarning = null,
+    onResumeDenied = null,
+} = {}) {
+    const supported = typeof document.documentElement.requestFullscreen === 'function'
+        && document.fullscreenEnabled;
+
+    if (!supported) {
+        return installVisibilityFallback({ onExit, onLocked, onWarning });
+    }
+
     const gate = document.getElementById(GATE_ID);
     const exitModal = document.getElementById(EXIT_ID);
 
@@ -59,42 +69,10 @@ export function installFullscreenGuard({ onResumeDenied = null } = {}) {
         return null;
     }
 
-    /*
-     * Feature detection ganda:
-     *  - `requestFullscreen` belum ada = peramban lawas / iOS Safari.
-     *  - `fullscreenEnabled === false` = didukung tapi DILARANG
-     *    Permissions-Policy / elemen sandboxed. Header aplikasi sendiri
-     *    mengirim `fullscreen=(self)`, jadi untuk halaman ini angkanya
-     *    true kecuali ada pihak ketiga yang menimpanya.
-     */
-    const supported = typeof document.documentElement.requestFullscreen === 'function'
-        && document.fullscreenEnabled;
-
-    if (!supported) {
-        document.documentElement.dataset.fullscreenGate = 'unsupported';
-
-        return null;
-    }
-
     let stopped = false;
-
-    /*
-     * `entered` bukan sekadar "pernah ada fullscreenElement", tapi
-     * penanda bahwa aturan paksa-layar-penuh memang berlaku untuk sesi
-     * ini. Tanpa penanda ini, siswa yang memuat halaman saat browser
-     * sedang F11 (yang memicu `fullscreenchange` tanpa gerbang) akan
-     * dibilang belum pernah masuk -- dan modal tidak akan muncul saat
-     * ia menekan Esc.
-     */
     let entered = Boolean(document.fullscreenElement ?? document.webkitFullscreenElement);
+    let reporting = false;
 
-    /*
-     * Escape pada `<dialog>` memicu event `cancel` yang menutupnya
-     * sendiri. Untuk kedua dialog ini Escape bukan jalan keluar yang
-     * sah: Escape SELALU keluar fullscreen dulu (kebijakan peramban,
-     * tidak bisa dicegah), dan setelah itu yang muncul adalah modal --
-     * Escape kedua tidak boleh menutup modal begitu saja.
-     */
     const keepOpen = (event) => event.preventDefault();
 
     gate.addEventListener('cancel', keepOpen);
@@ -108,12 +86,7 @@ export function installFullscreenGuard({ onResumeDenied = null } = {}) {
         try {
             dialog.showModal();
         } catch {
-            /*
-             * `showModal()` melempar kalau elemen sedang dalam transisi
-             * penutupan. Kondisi transient seperti ini tidak layak
-             * menggagalkan seluruh penjaga -- percobaan berikutnya
-             * (keluar masuk fullscreen) akan memanggilnya lagi.
-             */
+            // `showModal()` melempar kalau dialog sedang bertransisi.
         }
     }
 
@@ -123,13 +96,6 @@ export function installFullscreenGuard({ onResumeDenied = null } = {}) {
         }
     }
 
-    /**
-     * Minta fullscreen, selalu sebagai Promise.
-     *
-     * Hasil `null` (peramban lama yang tidak mengembalikan promise)
-     * dianggap berhasil: yang menentukan keberhasilan mutlak tetap
-     * event `fullscreenchange`, bukan nilai promise.
-     */
     function requestFullscreen() {
         try {
             const result = document.documentElement.requestFullscreen();
@@ -144,6 +110,45 @@ export function installFullscreenGuard({ onResumeDenied = null } = {}) {
         return Promise.resolve();
     }
 
+    /**
+     * Laporkan satu peristiwa keluar. Hanya satu laporan boleh berjalan
+     * pada satu waktu: `fullscreenchange` kadang menyala dua kali untuk
+     * satu penekanan Esc di sebagian peramban.
+     */
+    async function reportExit() {
+        if (stopped || reporting || typeof onExit !== 'function') {
+            return;
+        }
+
+        reporting = true;
+
+        try {
+            const result = await onExit({
+                strategy: 'fullscreen',
+                reason: 'exit_fullscreen',
+                duration_ms: null,
+                device_type: 'desktop',
+            });
+
+            if (result?.locked || result?.action === 'locked') {
+                onLocked?.(result);
+                return;
+            }
+
+            if (result?.action === 'warning') {
+                onWarning?.(result);
+            }
+        } catch {
+            /*
+             * Gagal melapor TIDAK menutup modal: siswa tetap diarahkan
+             * kembali ke layar penuh. Server tetap punya catatan dari
+             * percobaan berikutnya.
+             */
+        } finally {
+            reporting = false;
+        }
+    }
+
     const onFullscreenChange = () => {
         if (stopped) {
             return;
@@ -155,18 +160,19 @@ export function installFullscreenGuard({ onResumeDenied = null } = {}) {
             entered = true;
             closeDialog(gate);
             closeDialog(exitModal);
+            onReturn?.({ violationId: null, durationMs: null });
 
             return;
         }
 
         if (!entered) {
-            // Belum pernah masuk: tidak ada yang dilanggar, tidak ada
-            // yang dipaksa. (Misal: `fullscreenchange` pertama memang
-            // selalu gerbang yang belum terpasang.)
+            // Masuk pertama lewat gerbang bukan pelanggaran; `entered`
+            // baru true setelah fullscreen benar-benar aktif.
             return;
         }
 
         openDialog(exitModal);
+        void reportExit();
     };
 
     document.addEventListener('fullscreenchange', onFullscreenChange);
@@ -188,24 +194,14 @@ export function installFullscreenGuard({ onResumeDenied = null } = {}) {
                     return;
                 }
 
-                // Peramban menolak padahal gesture ada (biasanya
-                // sudah kadaluarsa). Tutup modal supaya siswa tidak
-                // terkunci di luar ujian, tapi jejaknya tetap masuk.
+                // Peramban menolak padahal gesture ada (biasanya sudah
+                // kadaluarsa). Tutup modal supaya siswa tidak terkunci
+                // di luar ujian; peristiwa keluarnya sudah dilaporkan.
                 onResumeDenied?.();
             })
             .finally(() => closeDialog(exitModal));
     });
 
-    /*
-     * Penanda untuk test & debug: `document.documentElement.dataset.fullscreenGate`
-     *
-     *   'ready'       -> didukung, gerbang sedang/telah ditampilkan
-     *   'unsupported' -> tanpa fullscreen API: ujian tanpa gerbang
-     *   'absent'      -> markup dialog tidak ada (room.blade berubah)
-     *
-     * Test Dusk memakai nilai ini supaya tidak menebak-nebak apakah
-     * headless Chrome mendukung fullscreen.
-     */
     document.documentElement.dataset.fullscreenGate = 'ready';
 
     if (!entered) {
@@ -226,6 +222,93 @@ export function installFullscreenGuard({ onResumeDenied = null } = {}) {
 
             closeDialog(gate);
             closeDialog(exitModal);
+        },
+    };
+}
+
+/**
+ * Fallback iOS / peramban tanpa Fullscreen API.
+ *
+ * Durasi baru diketahui saat halaman terlihat lagi, jadi satu peristiwa
+ * dikirim pada saat itu dengan `duration_ms` yang sudah lengkap. Itu
+ * lebih baik daripada mengirim dua event (hidden lalu visible) yang
+ * membuat server harus menghitung ulang status kunci.
+ */
+function installVisibilityFallback({ onExit = null, onLocked = null, onWarning = null } = {}) {
+    if (typeof onExit !== 'function' || typeof document.addEventListener !== 'function') {
+        document.documentElement.dataset.fullscreenGate = 'unsupported';
+
+        return null;
+    }
+
+    let stopped = false;
+    let hiddenAt = null;
+    let reporting = false;
+
+    const isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+    const report = async (durationMs) => {
+        if (stopped || reporting) {
+            return;
+        }
+
+        reporting = true;
+
+        try {
+            const result = await onExit({
+                strategy: 'visibility',
+                reason: 'visibility_hidden',
+                duration_ms: durationMs,
+                device_type: isMobile ? 'mobile' : 'desktop',
+            });
+
+            if (result?.locked || result?.action === 'locked') {
+                onLocked?.(result);
+                return;
+            }
+
+            if (result?.action === 'warning') {
+                onWarning?.(result);
+            }
+        } catch {
+            // Abaikan: heartbeat berikutnya tetap menjaga sesi hidup.
+        } finally {
+            reporting = false;
+        }
+    };
+
+    const onVisibilityChange = () => {
+        if (stopped) {
+            return;
+        }
+
+        if (document.hidden || document.visibilityState === 'hidden') {
+            hiddenAt = Date.now();
+
+            return;
+        }
+
+        if (hiddenAt === null) {
+            return;
+        }
+
+        const durationMs = Date.now() - hiddenAt;
+
+        hiddenAt = null;
+
+        // < 1,5 detik tetap dicatat untuk audit, tetapi server menandainya
+        // `counted: false` sehingga tidak menambah strike.
+        void report(durationMs);
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    document.documentElement.dataset.fullscreenGate = 'unsupported';
+    document.documentElement.dataset.fullscreenStrategy = 'visibility';
+
+    return {
+        stop() {
+            stopped = true;
+            document.removeEventListener('visibilitychange', onVisibilityChange);
         },
     };
 }

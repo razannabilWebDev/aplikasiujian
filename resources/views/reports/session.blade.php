@@ -36,7 +36,7 @@
      * request mencatat pelanggaran bersamaan, log tidak bisa.
      */
     $dihitung = (int) $session->getAttribute('violations_counted');
-    $diblokir = (int) $session->getAttribute('violations_logged') - $dihitung;
+    $diblokir = max(0, (int) $session->getAttribute('violations_logged') - $dihitung);
     $diAmbangBatas = $dihitung >= $exam->max_violations;
 @endphp
 
@@ -111,8 +111,11 @@
                         {{ Poin::format($session->score) }} / {{ Poin::format($session->max_score) }} poin
                     </p>
                 @endif
-                <div class="mt-2">
+                <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
                     <x-badge :variant="$status->badgeVariant()">{{ $status->label() }}</x-badge>
+                    @if ($session->status->isLocked())
+                        <x-badge variant="danger">Menunggu Token Pelepasan</x-badge>
+                    @endif
                 </div>
             </div>
         </div>
@@ -158,15 +161,71 @@
                                 <p class="mt-0.5 text-caption text-secondary">{{ $v->description }}</p>
                             @endif
                         </div>
-                        <x-badge :variant="$v->violation_type->countsTowardLimit() ? 'danger' : 'neutral'"
+                        @php
+                            $countedBadge = $v->counted ?? ($v->strategy ? null : $v->violation_type->countsTowardLimit());
+                        @endphp
+                        <x-badge :variant="$v->strategy && $v->counted === false ? 'warning' : ($countedBadge ? 'danger' : 'neutral')"
                                  class="shrink-0">
-                            {{ $v->violation_type->countsTowardLimit() ? 'Dihitung' : 'Diblokir saja' }}
+                            @if ($v->strategy && $v->counted === false)
+                                Peringatan
+                            @elseif ($v->strategy && $v->counted === true)
+                                Memicu kunci
+                            @else
+                                {{ $countedBadge ? 'Dihitung' : 'Diblokir saja' }}
+                            @endif
                         </x-badge>
                     </li>
                 @endforeach
             </ol>
         @endif
     </x-card>
+
+    @can('manageLock', $session)
+        @if ($session->status->isLocked())
+            <x-card class="mb-8">
+                <div class="flex flex-wrap items-start justify-between gap-4">
+                    <div>
+                        <h2 class="text-base font-semibold">Pengendalian Sesi Terkunci</h2>
+                        <p class="mt-0.5 text-caption text-secondary">
+                            Hanya guru pemilik ujian yang dapat membuka kunci atau menutup sesi ini.
+                            Token sekali pakai berlaku 10 menit.
+                        </p>
+                    </div>
+                </div>
+
+                @if (session('release_token'))
+                    <div class="mt-4 rounded-md border border-warning/60 bg-warning/10 p-4">
+                        <p class="text-sm font-medium">Token Pelepasan</p>
+                        <p class="mt-1 font-mono text-lg tracking-widest">{{ session('release_token') }}</p>
+                        <p class="mt-1 text-caption text-secondary">
+                            Berakhir {{ \Illuminate\Support\Carbon::parse(session('release_token_expires_at'))->format('H:i') }}. Hanya berlaku sekali.
+                        </p>
+                    </div>
+                @endif
+
+        <div class="mt-4 grid gap-4 md:grid-cols-2">
+            <form method="POST" action="{{ route('reports.sessions.release-token', $session) }}" class="rounded-md border border-line p-4">
+                @csrf
+                <p class="text-sm font-medium">Buat Token Pelepasan</p>
+                <label class="mt-2 block text-caption text-secondary">Alasan (opsional)</label>
+                <input type="text" name="reason" maxlength="255" class="mt-1 w-full rounded-md border border-line px-3 py-2 text-sm" placeholder="Siswa kembali ke pengawas">
+                <div class="mt-3 flex justify-end">
+                    <x-button variant="secondary" type="submit">Buat Token</x-button>
+                </div>
+            </form>
+
+                    <form method="POST" action="{{ route('reports.sessions.reject-lock', $session) }}" class="rounded-md border border-danger/60 bg-danger/5 p-4" onsubmit="return confirm('Tolak membuka kunci dan nilai sesi ini dari jawaban yang sudah tersimpan?');">
+                        @csrf
+                        <p class="text-sm font-medium text-danger">Tolak & Nilai Sekarang</p>
+                        <p class="mt-1 text-caption text-secondary">Sesi akan ditutup dan dinilai dari seluruh jawaban yang tersimpan di server.</p>
+                        <div class="mt-3 flex justify-end">
+                            <x-button variant="danger" type="submit">Tolak & Nilai Sekarang</x-button>
+                        </div>
+                    </form>
+                </div>
+            </x-card>
+        @endif
+    @endcan
 
     <div class="space-y-4">
         @forelse ($answers as $index => $answer)

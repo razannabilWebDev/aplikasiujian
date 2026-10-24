@@ -6,6 +6,7 @@ namespace App\Policies;
 
 use App\Enums\UserRole;
 use App\Models\Exam;
+use App\Models\ExamSession;
 use App\Models\User;
 
 /**
@@ -90,4 +91,26 @@ class ExamPolicy
     {
         return $user->isAdmin() || $exam->created_by === $user->id;
     }
+
+    /**
+     * Hanya guru pemilik ujian yang boleh mengeluarkan token atau
+     * menolak membuka kunci sesi yang terkunci.
+     */
+    public function manageLock(User $user, ExamSession $session): bool
+    {
+        if ($user->isAdmin()) {
+            return false;
+        }
+
+        if (! $user->isGuru()) {
+            return false;
+        }
+
+        if ($session->exam === null) {
+            $session->loadMissing('exam');
+        }
+
+        return (int) $session->exam?->created_by === (int) $user->id;
+    }
 }
+

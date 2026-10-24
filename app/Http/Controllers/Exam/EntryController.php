@@ -123,6 +123,24 @@ class EntryController extends Controller
 
         $session = $this->sessions->start($request->user(), $exam);
 
+        $session->refresh();
+
+        if ($session->status->isLocked()) {
+            $this->sessions->finalizeIfExpiredLocked($session);
+            $session->refresh();
+
+            if ($session->status->isFinished()) {
+                return redirect()->route('student.exams')->with('error', 'Waktu ujian Anda sudah habis saat sesi terkunci.');
+            }
+
+            return redirect()->route('exam.locked', $session);
+        }
+
+        if ($session->status->isFinished()) {
+            return redirect()->route('student.exams')->with('error', 'Ujian ini sudah selesai.');
+        }
+
         return to_route('exam.room', $session);
     }
 }
+

@@ -7,12 +7,16 @@ namespace App\Services;
 use App\Enums\SessionStatus;
 use App\Enums\ViolationType;
 use App\Models\Exam;
+use App\Models\ExamReleaseToken;
 use App\Models\ExamSession;
 use App\Models\Question;
 use App\Models\StudentAnswer;
 use App\Models\User;
 use App\Models\Violation;
+use DomainException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -34,6 +38,9 @@ final class ExamSessionService
      * Panjang label pilihan ganda (A/B/C/D, atau label kustom).
      */
     private const OPTION_LABEL_MAX_LENGTH = 8;
+
+    private const VISIBILITY_MIN_MS = 1500;
+    private const LOCK_THRESHOLD = 2;
 
     /**
      * Mulai (atau lanjutkan) ujian seorang siswa.
@@ -139,6 +146,8 @@ final class ExamSessionService
         ViolationType $type,
         ?string $description = null,
     ): Violation {
+        $counted = $type->countsTowardLimit();
+
         $violation = $session->violations()->create([
             'violation_type' => $type,
             // Waktu dicatat dari jam server, BUKAN dari `occurred_at` yang
@@ -146,10 +155,11 @@ final class ExamSessionService
             // ini tidak bisa dipakai jadi bukti apa pun.
             'occurred_at' => now(),
             'description' => $description,
+            'counted' => $counted,
             'ip_address' => request()->ip(),
         ]);
 
-        if (! $type->countsTowardLimit()) {
+        if (! $counted) {
             return $violation;
         }
 
@@ -181,8 +191,13 @@ final class ExamSessionService
 
         $session->forceFill([
             'status' => $status,
-            'submit_time' => now(),
+            'submit_time' => $session->submit_time ?? now(),
         ])->save();
+
+        // Sesi yang ditolak atau di-submit paksa tidak perlu token aktif.
+        if ($status !== SessionStatus::Ongoing) {
+            $this->invalidateReleaseTokens($session);
+        }
 
         $this->grade($session);
 
@@ -236,7 +251,7 @@ final class ExamSessionService
     {
         // Sesi yang sedang berjalan TIDAK boleh dinilai: jawabannya bisa
         // berubah kapan saja lewat auto-save.
-        if ($session->status->isActive()) {
+        if ($session->status->isActive() || $session->status->isLocked()) {
             return $session;
         }
 
@@ -336,6 +351,7 @@ final class ExamSessionService
      */
     public function closeIdleSessions(?int $graceSeconds = null, int $limit = 100): int
     {
+        $count = 0;
         $cutoff = now()->subSeconds($graceSeconds ?? ExamSession::HEARTBEAT_GRACE_SECONDS);
 
         $stale = ExamSession::query()
@@ -352,9 +368,23 @@ final class ExamSessionService
             // Idempoten: kalau salah satu sudah kena tombol "Selesai" di
             // antara query dan loop, `submit()` tidak menimpa statusnya.
             $this->submit($session, SessionStatus::AutoSubmitted);
+            $count++;
         }
 
-        return $stale->count();
+        // Sesi terkunci yang deadline-nya sudah lewat harus ditutup
+        // otomatis agar token guru tidak bisa dipakai selamanya.
+        $expiredLocked = ExamSession::query()
+            ->where('status', SessionStatus::LockedByViolation->value)
+            ->where('deadline', '<=', now())
+            ->limit($limit)
+            ->get();
+
+        foreach ($expiredLocked as $session) {
+            $this->submit($session, SessionStatus::AutoSubmitted);
+            $count++;
+        }
+
+        return $count;
     }
 
     /**
@@ -429,6 +459,310 @@ final class ExamSessionService
      *
      * @return array<string, string>
      */
+    /**
+     * Catat peristiwa keluar layar penuh / halaman tidak terlihat.
+     *
+     * @return array<string, mixed>
+     */
+    public function recordExit(
+        ExamSession $session,
+        string $strategy,
+        string $reason,
+        ?int $durationMs,
+        ?string $deviceType
+    ): array {
+        $strategy = in_array($strategy, ['fullscreen', 'visibility'], true) ? $strategy : 'fullscreen';
+        $reason = Str::limit((string) $reason, 50, '');
+        $deviceType = in_array($deviceType, ['desktop', 'mobile', 'tablet'], true) ? $deviceType : 'desktop';
+        $durationMs = $durationMs !== null ? max(0, (int) $durationMs) : null;
+
+        return DB::transaction(function () use ($session, $strategy, $reason, $durationMs, $deviceType): array {
+            $lockedSession = ExamSession::query()
+                ->whereKey($session->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedSession->status->isFinished()) {
+                return ['action' => 'finished', 'locked' => false, 'counted' => false];
+            }
+
+            if ($lockedSession->status->isLocked()) {
+                return [
+                    'action' => 'locked',
+                    'locked' => true,
+                    'counted' => true,
+                    'redirect' => route('exam.locked', $lockedSession),
+                ];
+            }
+
+            if ($lockedSession->isExpired()) {
+                $this->submit($lockedSession, SessionStatus::AutoSubmitted);
+
+                return ['action' => 'expired', 'locked' => false, 'counted' => false];
+            }
+
+            $qualifies = $strategy === 'fullscreen'
+                || ($strategy === 'visibility' && ($durationMs ?? 0) >= self::VISIBILITY_MIN_MS);
+
+            $strikeEvents = $lockedSession->violations()
+                ->whereNotNull('strategy')
+                ->where(function ($query): void {
+                    $query->where('strategy', 'fullscreen')
+                        ->orWhere(function ($q): void {
+                            $q->where('strategy', 'visibility')
+                                ->whereNotNull('duration_ms')
+                                ->where('duration_ms', '>=', self::VISIBILITY_MIN_MS);
+                        });
+                })
+                ->count();
+
+            $shouldLock = $qualifies && ($lockedSession->release_count > 0 || $strikeEvents >= 1);
+            $counted = $shouldLock;
+
+            if ($qualifies && ! $shouldLock) {
+                // Peristiwa pertama yang layak: peringatan, tidak dihitung ke ambang.
+                $counted = false;
+            }
+
+            if (! $qualifies) {
+                // Durasi terlalu singkat untuk visibility; log audit tanpa hukuman.
+                $counted = false;
+            }
+
+            $type = $strategy === 'visibility' ? ViolationType::VisibilityExit : ViolationType::FullscreenExit;
+
+            $description = match ($strategy) {
+                'fullscreen' => $shouldLock ? 'Keluar layar penuh (sesi dikunci)' : 'Keluar layar penuh (peringatan)',
+                'visibility' => $qualifies
+                    ? ($shouldLock ? 'Halaman ujian tidak terlihat cukup lama (sesi dikunci)' : 'Halaman ujian tidak terlihat cukup lama (peringatan)')
+                    : 'Halaman ujian tidak terlihat dalam waktu singkat',
+                default => 'Keluar dari area ujian',
+            };
+
+            if (filled($reason)) {
+                $description .= ' — '.$reason;
+            }
+
+            $violation = $lockedSession->violations()->create([
+                'violation_type' => $type,
+                'occurred_at' => now(),
+                'description' => Str::limit($description, 255),
+                'counted' => $counted,
+                'duration_ms' => $durationMs,
+                'reason' => $reason !== '' ? $reason : null,
+                'device_type' => $deviceType,
+                'strategy' => $strategy,
+                'ip_address' => request()?->ip(),
+            ]);
+
+            if ($counted) {
+                $lockedSession->increment('violation_count');
+            }
+
+            if ($shouldLock) {
+                $lockedSession->forceFill([
+                    'status' => SessionStatus::LockedByViolation,
+                    'locked_at' => now(),
+                    'lock_sequence' => (int) $lockedSession->lock_sequence + 1,
+                ])->save();
+
+                $this->invalidateReleaseTokens($lockedSession);
+
+                return [
+                    'action' => 'locked',
+                    'locked' => true,
+                    'counted' => true,
+                    'violation_id' => $violation->id,
+                    'redirect' => route('exam.locked', $lockedSession),
+                ];
+            }
+
+            if ($qualifies) {
+                return [
+                    'action' => 'warning',
+                    'locked' => false,
+                    'counted' => false,
+                    'violation_id' => $violation->id,
+                ];
+            }
+
+            return [
+                'action' => 'ignored',
+                'locked' => false,
+                'counted' => false,
+                'violation_id' => $violation->id,
+            ];
+        });
+    }
+
+    /**
+     * Perbarui durasi peristiwa visibility setelah siswa kembali.
+     */
+    public function updateExitDuration(ExamSession $session, Violation $violation, int $durationMs): void
+    {
+        if ((int) $violation->session_id !== (int) $session->id) {
+            abort(404);
+        }
+
+        if ($violation->duration_ms !== null) {
+            return;
+        }
+
+        $violation->forceFill([
+            'duration_ms' => max(0, $durationMs),
+        ])->save();
+    }
+
+    /**
+     * Keluarkan token pelepasan sekali pakai untuk sesi yang terkunci.
+     *
+     * @return array{token:string, expires_at:string}
+     */
+    public function issueReleaseToken(ExamSession $session, User $teacher, ?string $reason): array
+    {
+        if (! $session->status->isLocked()) {
+            throw new DomainException('Sesi ini tidak terkunci.');
+        }
+
+        if ($session->isExpired()) {
+            $this->submit($session, SessionStatus::AutoSubmitted);
+            throw new DomainException('Waktu ujian sudah habis saat sesi terkunci.');
+        }
+
+        return DB::transaction(function () use ($session, $teacher, $reason): array {
+            $locked = ExamSession::query()->whereKey($session->id)->lockForUpdate()->firstOrFail();
+
+            if (! $locked->status->isLocked()) {
+                throw new DomainException('Sesi ini tidak terkunci.');
+            }
+
+            if ($locked->isExpired()) {
+                $this->submit($locked, SessionStatus::AutoSubmitted);
+                throw new DomainException('Waktu ujian sudah habis saat sesi terkunci.');
+            }
+
+            $this->invalidateReleaseTokens($locked);
+
+            $plain = $this->generateReleaseToken();
+            $hash = hash('sha256', strtoupper($plain));
+            $expiresAt = now()->addMinutes(10);
+
+            ExamReleaseToken::query()->create([
+                'session_id' => $locked->id,
+                'issued_by' => $teacher->id,
+                'token_hash' => $hash,
+                'lock_sequence' => (int) $locked->lock_sequence,
+                'reason' => filled($reason) ? Str::limit($reason, 255) : null,
+                'expires_at' => $expiresAt,
+            ]);
+
+            return [
+                'token' => $plain,
+                'expires_at' => $expiresAt->toIso8601String(),
+            ];
+        });
+    }
+
+    /**
+     * Konsumsi token pelepasan. Mengembalikan status pesan ringkas.
+     */
+    public function consumeReleaseToken(ExamSession $session, string $plain): string
+    {
+        $plain = strtoupper(trim($plain));
+
+        if ($plain === '') {
+            return 'invalid';
+        }
+
+        return DB::transaction(function () use ($session, $plain): string {
+            $locked = ExamSession::query()->whereKey($session->id)->lockForUpdate()->firstOrFail();
+
+            if (! $locked->status->isLocked()) {
+                return 'not_locked';
+            }
+
+            if ($locked->isExpired()) {
+                $this->submit($locked, SessionStatus::AutoSubmitted);
+
+                return 'expired';
+            }
+
+            $hash = hash('sha256', $plain);
+
+            $token = ExamReleaseToken::query()
+                ->where('session_id', $locked->id)
+                ->where('token_hash', $hash)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $token || ! $token->isUsable()) {
+                return 'invalid';
+            }
+
+            if ((int) $token->lock_sequence !== (int) $locked->lock_sequence) {
+                return 'invalid';
+            }
+
+            $token->forceFill(['used_at' => now()])->save();
+
+            $locked->forceFill([
+                'status' => SessionStatus::Ongoing,
+                'locked_at' => null,
+                'release_count' => (int) $locked->release_count + 1,
+                'last_heartbeat_at' => now(),
+            ])->save();
+
+            return 'ok';
+        });
+    }
+
+    /**
+     * Tolak membuka kunci dan tutup sesi, nilai dari jawaban tersimpan.
+     */
+    public function rejectLock(ExamSession $session): ExamSession
+    {
+        if ($session->status->isFinished()) {
+            return $session;
+        }
+
+        $this->invalidateReleaseTokens($session);
+
+        return $this->submit($session, SessionStatus::Terminated);
+    }
+
+    /**
+     * Finalisasikan sesi terkunci yang sudah melewati deadline.
+     */
+    public function finalizeIfExpiredLocked(ExamSession $session): void
+    {
+        if ($session->status->isLocked() && $session->isExpired() && ! $session->status->isFinished()) {
+            $this->submit($session, SessionStatus::AutoSubmitted);
+        }
+    }
+
+    private function invalidateReleaseTokens(ExamSession $session): void
+    {
+        ExamReleaseToken::query()
+            ->where('session_id', $session->id)
+            ->whereNull('used_at')
+            ->whereNull('revoked_at')
+            ->update(['revoked_at' => now()]);
+    }
+
+    private function generateReleaseToken(): string
+    {
+        $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+        $token = '';
+        $max = strlen($alphabet) - 1;
+
+        for ($i = 0; $i < 8; $i++) {
+            $token .= $alphabet[random_int(0, $max)];
+        }
+
+        return $token;
+    }
+
     private function buildOptionMap(Question $question, bool $randomize): array
     {
         $labels = array_keys($question->options_json ?? []);

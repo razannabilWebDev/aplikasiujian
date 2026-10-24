@@ -149,6 +149,11 @@
             'heartbeat' => route('exam.heartbeat', $session),
             'violation' => route('exam.violation', $session),
             'submit' => route('exam.submit', $session),
+            'exit' => route('exam.exit', $session),
+            'exit_duration' => route('exam.exit.duration', [
+                'session' => $session,
+                'violation' => '__VIOLATION_ID__',
+            ]),
         ],
         'heartbeat_interval_ms' => 20000,
         'essay_debounce_ms' => 500,
@@ -172,6 +177,7 @@
         'total' => $total,
         'remaining_seconds' => $session->remainingSeconds(),
         'exams_url' => route('student.exams'),
+        'lock_url' => route('exam.locked', $session),
         'login_url' => route('login'),
     ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) !!}</script>
 

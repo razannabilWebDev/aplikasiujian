@@ -6,6 +6,7 @@ namespace App\Providers;
 
 use App\Contracts\BulkUserParser;
 use App\Models\Exam;
+use App\Models\ExamSession;
 use App\Models\Question;
 use App\Models\Subject;
 use App\Models\User;
@@ -79,6 +80,12 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('exam-poll', fn (Request $request): Limit => Limit::perMinute(30)
             ->by('exam-poll|'.($request->user()?->id ?? $request->ip())));
 
+        RateLimiter::for('exam-unlock', fn (Request $request): Limit => Limit::perMinute(5)
+            ->by('exam-unlock|'.($request->user()?->id ?? $request->ip())));
+
+        RateLimiter::for('exam-lock-release', fn (Request $request): Limit => Limit::perMinute(10)
+            ->by('exam-lock-release|'.($request->user()?->id ?? $request->ip())));
+
         /*
          * Form ganti kata sandi mandiri (tasklist 8.6).
          *
@@ -124,6 +131,7 @@ class AppServiceProvider extends ServiceProvider
     private function registerPolicies(): void
     {
         Gate::policy(Exam::class, ExamPolicy::class);
+        Gate::policy(ExamSession::class, ExamPolicy::class);
         Gate::policy(Question::class, QuestionPolicy::class);
         Gate::policy(Subject::class, SubjectPolicy::class);
         Gate::policy(User::class, UserPolicy::class);

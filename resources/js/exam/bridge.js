@@ -110,7 +110,11 @@ export class RequestError extends Error {
  * halaman ini selain keluar.
  */
 export function isTerminal(error) {
-    return error instanceof RequestError && [401, 403, 409].includes(error.status);
+    return error instanceof RequestError && [401, 403, 409, 423].includes(error.status);
+}
+
+export function isLocked(error) {
+    return error instanceof RequestError && error.status === 423;
 }
 
 /**
@@ -167,9 +171,16 @@ export function reportTerminal(error) {
     }
 
     if (error.status === 409) {
-        Toast.sticky('info', 'Ujian ini sudah selesai. Halaman ditutup.');
+        Toast.sticky('info', messageFor(error) || 'Ujian ini sudah selesai. Halaman ditutup.');
 
         redirectTo(readConfig().exams_url);
+
+        return true;
+    }
+
+    if (error.status === 423) {
+        Toast.sticky('warning', messageFor(error) || 'Sesi dihentikan. Halaman dialihkan ke halaman kunci.');
+        redirectTo(error.payload?.redirect || readConfig().lock_url || readConfig().exams_url);
 
         return true;
     }

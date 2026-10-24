@@ -27,7 +27,7 @@
 
 import Toast from '../toast';
 import { closeModal } from '../modal';
-import { isTerminal, readConfig, reportTerminal, send } from './bridge';
+import { isLocked, isTerminal, readConfig, reportTerminal, send } from './bridge';
 import { createAutosave } from './autosave';
 import { createHeartbeat } from './heartbeat';
 import { createTimer } from './timer';
@@ -37,6 +37,78 @@ import { installFullscreenGuard } from './fullscreen';
 const STORAGE_KEY = 'exam:text-scale';
 
 const SUBMIT_MODAL_ID = '#exam-submit';
+
+const DRAFTS_KEY_PREFIX = 'exam:drafts:';
+
+function getDraftKey(sessionId) {
+    return `${DRAFTS_KEY_PREFIX}${sessionId}`;
+}
+
+function readDrafts(sessionId) {
+    try {
+        const raw = localStorage.getItem(getDraftKey(sessionId));
+        if (!raw) {
+            return [];
+        }
+
+        const parsed = JSON.parse(raw);
+
+        return Array.isArray(parsed) ? parsed : [];
+    } catch {
+        return [];
+    }
+}
+
+function saveDrafts(sessionId, drafts) {
+    if (!sessionId || !Array.isArray(drafts) || drafts.length === 0) {
+        return;
+    }
+
+    try {
+        localStorage.setItem(getDraftKey(sessionId), JSON.stringify(drafts));
+    } catch {
+        // Abaikan
+    }
+}
+
+function clearDrafts(sessionId) {
+    if (!sessionId) {
+        return;
+    }
+
+    try {
+        localStorage.removeItem(getDraftKey(sessionId));
+    } catch {
+        // Abaikan
+    }
+}
+
+function snapshotDraftsFromAutosave(autosave) {
+    if (!autosave || typeof autosave.snapshotDrafts !== 'function') {
+        return [];
+    }
+
+    try {
+        return autosave.snapshotDrafts() || [];
+    } catch {
+        return [];
+    }
+}
+
+async function flushWithTimeout(autosave, ms = 2500) {
+    if (!autosave || typeof autosave.flushPending !== 'function') {
+        return true;
+    }
+
+    try {
+        return await Promise.race([
+            autosave.flushPending(),
+            new Promise((resolve) => setTimeout(() => resolve(false), ms)),
+        ]);
+    } catch {
+        return false;
+    }
+}
 
 /* ------------------------------------------------------------------ */
 /* Navigasi soal                                                       */
@@ -252,6 +324,8 @@ function bindSubmit({ config, autosave, onFinished }) {
                 );
             }
 
+            clearDrafts(config.session_id);
+
             const envelope = await send(config.endpoints.submit, { method: 'POST' });
 
             closeModal(SUBMIT_MODAL_ID);
@@ -336,6 +410,59 @@ function init() {
      */
     const guard = installGuard({ config });
 
+    async function reportExit(payload) {
+        const flushed = await flushWithTimeout(autosave, 2500);
+        const drafts = snapshotDraftsFromAutosave(autosave);
+        if (!flushed && drafts.length > 0) {
+            saveDrafts(config.session_id, drafts);
+        } else {
+            clearDrafts(config.session_id);
+        }
+
+        try {
+            const envelope = await send(config.endpoints.exit, {
+                method: 'POST',
+                body: payload,
+            });
+
+            if (envelope?.action === 'locked' || envelope?.locked) {
+                redirectToLock({ lock_url: envelope.redirect || config.lock_url });
+                return envelope;
+            }
+
+            if (envelope?.action === 'expired' || envelope?.action === 'finished') {
+                stopEverything();
+                window.location.href = config.exams_url;
+                return envelope;
+            }
+
+            return envelope;
+        } catch (error) {
+            if (isLocked(error)) {
+                redirectToLock({ lock_url: error.payload?.redirect || config.lock_url });
+                return { action: 'locked', locked: true };
+            }
+
+            throw error;
+        }
+    }
+
+    async function reportExitDuration(violationId, durationMs) {
+        if (!violationId || durationMs === null || durationMs === undefined || !config.endpoints.exit_duration) {
+            return;
+        }
+
+        try {
+            const url = config.endpoints.exit_duration.replace('__VIOLATION_ID__', String(violationId));
+            await send(url, {
+                method: 'PATCH',
+                body: { duration_ms: durationMs },
+            });
+        } catch {
+            // Abaikan
+        }
+    }
+
     /*
      * Gerbang layar penuh dipasang SETELAH guard: kalau peramban
      * menolak memaksa kembali ke layar penuh, siswa tidak boleh
@@ -345,7 +472,18 @@ function init() {
      * ujian berjalan normal.
      */
     const fullscreen = installFullscreenGuard({
-        onResumeDenied: () => guard?.record('fullscreen_exit'),
+        onExit: reportExit,
+        onReturn: ({ violationId, durationMs }) => reportExitDuration(violationId, durationMs),
+        onLocked: (result) => redirectToLock({ lock_url: result?.redirect || config.lock_url }),
+        onWarning: (result) => {
+            Toast.warning(
+                result?.message ?? 'Jangan keluar dari layar penuh. Jika terulang, sesi akan dihentikan.',
+                'Peringatan',
+            );
+        },
+        // Peristiwa keluarnya sudah dilaporkan lewat endpoint `exit`;
+        // jangan mencatat `fullscreen_exit` generik lagi di sini.
+        onResumeDenied: () => {},
     });
 
     const timer = createTimer(document.querySelector('[data-timer]'), {
@@ -376,6 +514,17 @@ function init() {
         lockControls();
     }
 
+    function redirectToLock(config) {
+        stopEverything();
+        if (config?.lock_url) {
+            window.location.href = config.lock_url;
+            return;
+        }
+        if (config?.exams_url) {
+            window.location.href = config.exams_url;
+        }
+    }
+
     const heartbeat = createHeartbeat({
         onSnapshot: (state) => {
             // Koreksi SELISIH-nya (lihat `shouldCorrectDrift`), bukan
@@ -401,6 +550,21 @@ function init() {
             stopEverything();
         },
     });
+
+    // Kembalikan draf yang gagal terkirim sebelum sesi terkunci.
+    if (typeof autosave.restoreDrafts === 'function') {
+        const drafts = readDrafts(config.session_id);
+        if (drafts.length > 0) {
+            try {
+                autosave.restoreDrafts(drafts);
+            } catch {
+                // Abaikan
+            }
+            clearDrafts(config.session_id);
+        }
+    } else {
+        clearDrafts(config.session_id);
+    }
 
     bindSubmit({
         config,

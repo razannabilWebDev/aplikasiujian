@@ -15,6 +15,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'session_id',
     'violation_type',
     'description',
+    'counted',
+    'duration_ms',
+    'reason',
+    'device_type',
+    'strategy',
     'occurred_at',
     'ip_address',
 ])]
@@ -31,6 +36,8 @@ class Violation extends Model
         return [
             'violation_type' => ViolationType::class,
             'occurred_at' => 'datetime',
+            'counted' => 'boolean',
+            'duration_ms' => 'integer',
         ];
     }
 
@@ -38,4 +45,14 @@ class Violation extends Model
     {
         return $this->belongsTo(ExamSession::class, 'session_id');
     }
+
+    public function isCountedTowardLimit(): bool
+    {
+        if ($this->counted !== null) {
+            return (bool) $this->counted;
+        }
+
+        return $this->violation_type->countsTowardLimit();
+    }
 }
+
