@@ -376,6 +376,31 @@
     </x-slot:navigation>
 
     {{--
+      Blokir akses soal saat keluar dari layar penuh (celah ESC).
+      Muncul hanya saat fullscreen dilepaskan. Hanya tombol di dalamnya
+      yang bisa mengaktifkan kembali fullscreen.
+    --}}
+    <div id="exam-fullscreen-blocker"
+         class="exam-fullscreen-blocker hidden"
+         role="dialog"
+         aria-modal="true"
+         aria-labelledby="exam-fullscreen-blocker-title">
+        <div class="exam-fullscreen-blocker__content">
+            <h3 id="exam-fullscreen-blocker-title" class="text-h3 font-semibold text-white">
+                Kembali ke Layar Penuh
+            </h3>
+            <p class="mt-2 text-sm text-white/80">
+                Ujian harus tetap berada dalam mode layar penuh. Tekan tombol di bawah untuk kembali mengerjakan soal.
+            </p>
+            <div class="mt-6 flex justify-center">
+                <x-button variant="primary" data-exam-fullscreen-enter>
+                    Kembali ke Layar Penuh
+                </x-button>
+            </div>
+        </div>
+    </div>
+
+    {{--
       Modal konfirmasi pengumpulan (PRD § 2A: "Tombol akhiri ujian dengan
       modal konfirmasi ganda -- mencegah klik tak sengaja").
 

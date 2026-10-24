@@ -78,6 +78,26 @@ export function installFullscreenGuard({
     gate.addEventListener('cancel', keepOpen);
     exitModal.addEventListener('cancel', keepOpen);
 
+    const blocker = document.getElementById('exam-fullscreen-blocker');
+
+    function lockExamUI() {
+        if (!blocker) {
+            return;
+        }
+
+        blocker.classList.remove('hidden');
+        document.body.classList.add('exam-fullscreen-locked');
+    }
+
+    function unlockExamUI() {
+        if (!blocker) {
+            return;
+        }
+
+        blocker.classList.add('hidden');
+        document.body.classList.remove('exam-fullscreen-locked');
+    }
+
     function openDialog(dialog) {
         if (stopped || dialog.open) {
             return;
@@ -160,6 +180,7 @@ export function installFullscreenGuard({
             entered = true;
             closeDialog(gate);
             closeDialog(exitModal);
+            unlockExamUI();
             onReturn?.({ violationId: null, durationMs: null });
 
             return;
@@ -168,10 +189,13 @@ export function installFullscreenGuard({
         if (!entered) {
             // Masuk pertama lewat gerbang bukan pelanggaran; `entered`
             // baru true setelah fullscreen benar-benar aktif.
+            unlockExamUI();
+
             return;
         }
 
         openDialog(exitModal);
+        lockExamUI();
         void reportExit();
     };
 
@@ -202,6 +226,13 @@ export function installFullscreenGuard({
             .finally(() => closeDialog(exitModal));
     });
 
+    const blockerButton = blocker?.querySelector(TRIGGER_SELECTOR);
+
+    blockerButton?.addEventListener('click', () => {
+        requestFullscreen()
+            .catch(() => null);
+    });
+
     document.documentElement.dataset.fullscreenGate = 'ready';
 
     if (!entered) {
@@ -220,6 +251,7 @@ export function installFullscreenGuard({
             gate.removeEventListener('cancel', keepOpen);
             exitModal.removeEventListener('cancel', keepOpen);
 
+            unlockExamUI();
             closeDialog(gate);
             closeDialog(exitModal);
         },
