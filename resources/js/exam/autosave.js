@@ -81,6 +81,20 @@ export function createAutosave(options) {
     const debounceMs = Number(config.essay_debounce_ms) || 500;
 
     /**
+     * Ruang ujian sedang terkunci (gerbang layar penuh atau modal paksa
+     * kembali tampil). Selama `true`, `change` dan `input` DIABAIKAN
+     * sepenuhnya -- bukan ditunda -- supaya jawaban yang tidak sengaja
+     * terbentuk saat siswa mengklik di belakang dialog tidak pernah
+     * sampai ke server.
+     *
+     * Sekadar `pointer-events: none` tidak cukup: mengaktifkan
+     * `<label>` pembungkus radio lewat keyboard, menekan tombol panah
+     * pada grup radio, dan menekan Enter di textarea tetap memicu event
+     * pada elemennya sendiri.
+     */
+    let locked = false;
+
+    /**
      * questionId -> Promise. Wujud nyata dari aturan (A): satu soal hanya
      * boleh punya satu request yang sedang berjalan.
      *
@@ -457,7 +471,7 @@ export function createAutosave(options) {
 
         block.querySelectorAll('[data-option] input[type="radio"]').forEach((input) => {
             input.addEventListener('change', () => {
-                if (!input.checked) {
+                if (locked || !input.checked) {
                     return;
                 }
 
@@ -476,6 +490,10 @@ export function createAutosave(options) {
         }
 
         checkbox.addEventListener('change', () => {
+            if (locked) {
+                return;
+            }
+
             const selected = block.querySelector('[data-option] input:checked');
 
             queueIfChanged(questionId, selected?.value ?? null, checkbox.checked);
@@ -491,6 +509,10 @@ export function createAutosave(options) {
         }
 
         const schedule = () => {
+            if (locked) {
+                return;
+            }
+
             window.clearTimeout(essayTimers.get(questionId));
 
             const isDoubtful = readIsDoubtful(questionId);
@@ -524,7 +546,7 @@ export function createAutosave(options) {
          * bergantung pada siswa melakukan hal yang benar.
          */
         textarea.addEventListener('change', () => {
-            if (essayTimers.has(questionId)) {
+            if (locked || essayTimers.has(questionId)) {
                 flushEssay(questionId);
             }
         });
@@ -646,6 +668,57 @@ export function createAutosave(options) {
 
         isClosed() {
             return closed;
+        },
+
+        /**
+         * Kunci/buka penulisan jawaban.
+         *
+         * Dipanggil `room.js` saat gerbang layar penuh tampil, saat modal
+         * paksa kembali tampil, dan saat siswa berhasil kembali ke layar
+         * penuh.
+         *
+         * Saat mengunci, ketikan uraian yang masih di-debounce DIBATALKAN
+         * tanpa dikirim dan dikembalikan ke draf lokal, bukan dibuang:
+         * kalau siswa mengetik lalu gerbang muncul (mis. karena keluar
+         * fullscreen), isi textarea tetap utuh dan akan terkirim lagi
+         * setelah siswa mengetik berikutnya atau menekan Kumpulkan.
+         *
+         * @param {boolean} value
+         */
+        setLocked(value) {
+            const next = Boolean(value);
+
+            if (next === locked) {
+                return;
+            }
+
+            locked = next;
+
+            if (!locked) {
+                return;
+            }
+
+            essayTimers.forEach((timer, questionId) => {
+                window.clearTimeout(timer);
+                essayTimers.delete(questionId);
+
+                const pending = essayPending.get(questionId);
+
+                if (!pending) {
+                    return;
+                }
+
+                // Draf sudah dibuat di `schedule()`; cukup pastikan
+                // nilainya yang terakhir, lalu lupakan antreannya.
+                drafts.set(questionId, {
+                    questionId,
+                    answer: pending.answer,
+                    isDoubtful: pending.isDoubtful,
+                    key: payloadKey(pending.answer, pending.isDoubtful),
+                });
+
+                essayPending.delete(questionId);
+            });
         },
 
         /**

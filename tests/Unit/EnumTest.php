@@ -138,6 +138,7 @@ class EnumTest extends TestCase
         $berat = [
             ViolationType::TabSwitch,
             ViolationType::FullscreenExit,
+            ViolationType::VisibilityExit,
             ViolationType::Devtools,
             ViolationType::WindowBlur,
         ];
@@ -188,7 +189,7 @@ class EnumTest extends TestCase
         // enum -- kalau dihitung ulang dari enum lagi, test ini hanya menguji
         // bahwa `countedValues()` memanggil `countsTowardLimit()`.
         $this->assertSame(
-            ['tab_switch', 'fullscreen_exit', 'devtools', 'window_blur'],
+            ['tab_switch', 'fullscreen_exit', 'visibility_exit', 'devtools', 'window_blur'],
             ViolationType::countedValues(),
         );
 

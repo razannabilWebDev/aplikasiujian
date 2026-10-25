@@ -56,7 +56,7 @@ RUN npm run build
 FROM base AS deps
 
 # composer:2 tidak punya ext-gd; ambil binary composer-nya saja dan jalankan
-# composer install di atas base (ext lengkap) supaya platform sama (PHP 8.3).
+# composer install di atas base (ext lengkap) supaya platform sama (PHP 8.5).
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 WORKDIR /app

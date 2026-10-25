@@ -11,6 +11,14 @@
  *      ada yang bisa dilakukan peramban di belakang layar untuk ini.
  *      MASUK pertama ini BUKAN pelanggaran.
  *
+ *      SELAMA GERBANG TERBUKA, AREA SOAL DIKUNCI lewat overlay
+ *      `#exam-fullscreen-blocker` (sama seperti saat keluar fullscreen).
+ *      `<dialog>` yang terbuka TIDAK meng-inert-kan latar: tanpa overlay
+ *      ini, siswa bisa menutup dialog dengan Esc (peramban tertentu)
+ *      atau mengklik di belakangnya lalu menjawab soal tanpa memakai
+ *      layar penuh. Kunci HANYA dilepas setelah fullscreen benar-benar
+ *      aktif -- bukan setelah dialog tertutup.
+ *
  *   2. MODAL PAKSA KEMBALI (#exam-fullscreen-exit)
  *      Muncul setiap kali siswa keluar dari fullscreen. Peristiwa keluar
  *      langsung dilaporkan ke server lewat `onExit`, BUKAN menunggu
@@ -43,7 +51,11 @@ const VISIBILITY_MIN_MS = 1500;
  *   onLocked?: ((result: Object|null) => void)|null,
  *   onWarning?: ((result: Object|null) => void)|null,
  *   onResumeDenied?: (() => void)|null,
- * }} options
+ *   onLockChange?: ((locked: boolean) => void)|null,
+ * }} options `onLockChange` dipanggil setiap kali overlay kunci
+ *   dinyalakan/dilepas. Dipakai `room.js` untuk menghentikan auto-save
+ *   selama soal tidak boleh dijawab (klik label, Enter di textarea, dan
+ *   panah radio tidak bisa dicegah hanya dengan CSS `pointer-events`).
  * @returns {{stop: () => void}|null}
  */
 export function installFullscreenGuard({
@@ -52,6 +64,7 @@ export function installFullscreenGuard({
     onLocked = null,
     onWarning = null,
     onResumeDenied = null,
+    onLockChange = null,
 } = {}) {
     const supported = typeof document.documentElement.requestFullscreen === 'function'
         && document.fullscreenEnabled;
@@ -80,6 +93,14 @@ export function installFullscreenGuard({
 
     const blocker = document.getElementById('exam-fullscreen-blocker');
 
+    /*
+     * `locked` dicatat supaya callback `onLockChange` hanya dipanggil saat
+     * keadaannya benar-benar berubah. Tanpa itu, `fullscreenchange` yang
+     * menyala dua kali untuk satu aksi akan mengunci auto-save dua kali
+     * dan melepasnya sekali -- siswa kehilangan kemampuan menjawab.
+     */
+    let locked = false;
+
     function lockExamUI() {
         if (!blocker) {
             return;
@@ -87,15 +108,27 @@ export function installFullscreenGuard({
 
         blocker.classList.remove('hidden');
         document.body.classList.add('exam-fullscreen-locked');
-    }
 
-    function unlockExamUI() {
-        if (!blocker) {
+        if (locked) {
             return;
         }
 
-        blocker.classList.add('hidden');
-        document.body.classList.remove('exam-fullscreen-locked');
+        locked = true;
+        onLockChange?.(true);
+    }
+
+    function unlockExamUI() {
+        if (blocker) {
+            blocker.classList.add('hidden');
+            document.body.classList.remove('exam-fullscreen-locked');
+        }
+
+        if (!locked) {
+            return;
+        }
+
+        locked = false;
+        onLockChange?.(false);
     }
 
     function openDialog(dialog) {
@@ -187,9 +220,18 @@ export function installFullscreenGuard({
         }
 
         if (!entered) {
-            // Masuk pertama lewat gerbang bukan pelanggaran; `entered`
-            // baru true setelah fullscreen benar-benar aktif.
-            unlockExamUI();
+            /*
+             * Fullscreen tidak pernah aktif. Ini terjadi kalau peramban
+             * membatalkan permintaan atau mengirim event tanpa perubahan.
+             * Penguncian TETAP dipertahankan: soal baru boleh dijawab
+             * setelah fullscreen benar-benar aktif. Masuk pertama lewat
+             * gerbang juga bukan pelanggaran, jadi tidak dilaporkan.
+             */
+            if (!gate.open && !exitModal.open) {
+                openDialog(gate);
+            }
+
+            lockExamUI();
 
             return;
         }
@@ -199,14 +241,85 @@ export function installFullscreenGuard({
         void reportExit();
     };
 
+    /*
+     * Jaring pengaman untuk peramban yang tidak mengirim
+     * `fullscreenchange` saat siswa keluar (Safari lama). Tanpa
+     * pemeriksaan ini, modal paksa kembali bisa tidak pernah muncul.
+     * Pemeriksaan dilakukan satu macrotask kemudian supaya tidak
+     * bertabrakan dengan perubahan yang sedang berjalan.
+     */
+    let swapCheckTimer = null;
+
+    const scheduleSwapCheck = () => {
+        if (swapCheckTimer !== null) {
+            window.clearTimeout(swapCheckTimer);
+        }
+
+        swapCheckTimer = window.setTimeout(() => {
+            swapCheckTimer = null;
+
+            if (stopped) {
+                return;
+            }
+
+            const active = document.fullscreenElement ?? document.webkitFullscreenElement;
+
+            if (!active && entered && !exitModal.open) {
+                openDialog(exitModal);
+                lockExamUI();
+                void reportExit();
+            }
+        }, 150);
+    };
+
+    /*
+     * Jaring pengaman kedua: klik `ESC` kadang menutup `<dialog>` lewat
+     * perilaku bawaan peramban tanpa `cancel` yang bisa dicegah. Kalau
+     * itu terjadi, AREA SOAL TETAP TERKUNCI dan dialog dibuka kembali.
+     * Yang membuka kunci hanya fullscreen yang benar-benar aktif.
+     */
+    const reopenIfLocked = (dialog) => {
+        const onClose = () => {
+            if (stopped || document.fullscreenElement || document.webkitFullscreenElement) {
+                return;
+            }
+
+            lockExamUI();
+            scheduleSwapCheck();
+            openDialog(dialog);
+        };
+
+        dialog.addEventListener('close', onClose);
+
+        return () => dialog.removeEventListener('close', onClose);
+    };
+
     document.addEventListener('fullscreenchange', onFullscreenChange);
+
+    const detachGateClose = reopenIfLocked(gate);
+    const detachExitClose = reopenIfLocked(exitModal);
+
+    const keepLocked = () => {
+        lockExamUI();
+    };
 
     const gateButton = gate.querySelector(TRIGGER_SELECTOR);
 
+    /*
+     * Klik "Masuk Layar Penuh" di gerbang. Bila peramban menolak (tidak
+     * ada user activation, atau berkas ini dipicu skrip), kunci TETAP
+     * menyala dan gerbang dibuka lagi supaya siswa bisa mencoba ulang.
+     * Jika `requestFullscreen()` berhasil, `fullscreenchange` yang
+     * melepas kunci -- bukan `finally` di sini.
+     */
     gateButton?.addEventListener('click', () => {
         requestFullscreen()
-            .catch(() => null)
-            .finally(() => closeDialog(gate));
+            .then(() => closeDialog(gate))
+            .catch(() => {
+                closeDialog(gate);
+                keepLocked();
+                openDialog(gate);
+            });
     });
 
     const resumeButton = exitModal.querySelector(TRIGGER_SELECTOR);
@@ -230,13 +343,23 @@ export function installFullscreenGuard({
 
     blockerButton?.addEventListener('click', () => {
         requestFullscreen()
-            .catch(() => null);
+            .catch(() => {
+                keepLocked();
+            });
     });
 
     document.documentElement.dataset.fullscreenGate = 'ready';
 
     if (!entered) {
+        // Gerbang tampil DAN area soal terkunci: dialog terbuka saja
+        // tidak meng-inert-kan latar, jadi tanpa ini siswa bisa
+        // mengerjakan soal tanpa memakai layar penuh.
+        lockExamUI();
         openDialog(gate);
+    } else {
+        // Halaman dimuat ulang saat fullscreen masih aktif: tidak perlu
+        // kunci apa pun, dan tidak ada yang perlu dilaporkan.
+        unlockExamUI();
     }
 
     return {
@@ -247,9 +370,17 @@ export function installFullscreenGuard({
 
             stopped = true;
 
+            if (swapCheckTimer !== null) {
+                window.clearTimeout(swapCheckTimer);
+                swapCheckTimer = null;
+            }
+
             document.removeEventListener('fullscreenchange', onFullscreenChange);
             gate.removeEventListener('cancel', keepOpen);
             exitModal.removeEventListener('cancel', keepOpen);
+
+            detachGateClose();
+            detachExitClose();
 
             unlockExamUI();
             closeDialog(gate);

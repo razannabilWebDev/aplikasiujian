@@ -19,10 +19,12 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // Caddy -> nginx -> php-fpm: TLS dihentikan Caddy; nginx yang menimpa
-        // X-Forwarded-Proto (= $scheme) sebelum diteruskan ke PHP, jadi aman
-        // mempercayai header proxy: request->secure()/root() memakai https
-        // dan semua URL yang digenerate konsisten dengan protokol publik.
+        // Caddy -> nginx -> php-fpm: TLS dihentikan Caddy, lalu Caddy mengirim
+        // X-Forwarded-Proto=https. nginx meneruskan header itu apa adanya
+        // (bukan $scheme, yang selalu http untuk koneksi internal Caddy->nginx)
+        // dan menetapkan X-Forwarded-Port=443. trustProxies('*') aman karena
+        // port PHP tidak dipublikasikan; nginx juga memulihkan IP klien lewat
+        // real_ip sebelum meneruskannya.
         $middleware->trustProxies(at: '*');
         $middleware->redirectGuestsTo(fn (Request $request) => route('login'));
         $middleware->redirectUsersTo(fn (Request $request) => route('dashboard'));

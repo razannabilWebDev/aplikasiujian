@@ -118,8 +118,10 @@ janji di Windows.
 2. [ ] Registry § 3 sudah ditekan (`gpupdate /force` + cek DevTools F12).
 3. [ ] `Permissions-Policy: display-capture=(), fullscreen=(self)` muncul
       di tab Network (bisa dites dari DevTools panitia sebelum kunci).
-4. [ ] Gerbang "Masuk Layar Penuh" muncul saat masuk ruang ujian; Esc
-      memunculkan modal paksa kembali.
+4. [ ] Gerbang "Masuk Layar Penuh" muncul saat masuk ruang ujian **dan
+      area soal terkunci** (ter-blur, tidak bisa diklik); Esc tidak
+      membuka akses soal. Setelah masuk fullscreen lalu Esc, modal paksa
+      kembali muncul dan soal tetap terkunci sampai tombolnya ditekan.
 5. [ ] Ctrl+P tidak membuka dialog cetak; menu Cetak → halaman kosong.
 6. [ ] PrintScreen masih bisa (diharapkan!) — periksa `screenshot_attempt`
       muncul di laporan pelanggaran guru.

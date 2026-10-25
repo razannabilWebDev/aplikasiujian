@@ -511,6 +511,12 @@ function init() {
      * dicatat lewat `guard.record()` (satu antrean, satu throttle).
      * Di peramban tanpa fullscreen API (iPhone) modul ini senyap dan
      * ujian berjalan normal.
+     *
+     * Modul ini bisa langsung mengunci overlay saat gerbang dibuka,
+     * sehingga `onLockChange(true)` bisa terpanggil SEBELUM `autosave`
+     * dibuat di bawah. Itu tidak masalah: opsinya memakai `autosave?.`,
+     * dan kunci awal diterapkan sekali lagi tepat setelah
+     * `createAutosave()`.
      */
     const fullscreen = installFullscreenGuard({
         onExit: reportExit,
@@ -525,6 +531,16 @@ function init() {
         // Peristiwa keluarnya sudah dilaporkan lewat endpoint `exit`;
         // jangan mencatat `fullscreen_exit` generik lagi di sini.
         onResumeDenied: () => {},
+        /*
+         * Selama gerbang layar penuh atau modal paksa kembali tampil,
+         * jawaban TIDAK BOLEH tersimpan. `pointer-events: none` dari CSS
+         * hanya memblokir tetikus: mengklik `<label>` pembungkus radio
+         * lewat keyboard, menekan Enter di textarea, atau memakai tombol
+         * panah tetap memicu `change`/`input` pada elemennya. Karena
+         * auto-save memasang listener LANGSUNG di elemen (bukan
+         * delegasi), hanya modul ini yang bisa menolaknya.
+         */
+        onLockChange: (locked) => autosave?.setLocked(locked),
     });
 
     const timer = createTimer(document.querySelector('[data-timer]'), {
@@ -555,6 +571,16 @@ function init() {
          */
         guard?.stop();
         fullscreen?.stop();
+
+        /*
+         * `fullscreen.stop()` melepas overlay dan memanggil
+         * `onLockChange(false)`, tapi lepaskan juga di sini: kalau
+         * modul layar penuh tidak terpasang (iPhone / markup hilang),
+         * auto-save tetap tidak boleh dianggap terkunci setelah sesi
+         * ditutup.
+         */
+        autosave?.setLocked(false);
+
         lockControls();
     }
 
@@ -594,6 +620,17 @@ function init() {
             stopEverything();
         },
     });
+
+    /*
+     * `fullscreen` memasang overlay kunci saat gerbang dibuka, dan itu
+     * terjadi SEBELUM `autosave` ada -- callback `onLockChange` saat itu
+     * tidak menemukan sasaran. Keadaan kunci dibaca ulang dari DOM di
+     * sini supaya auto-save tidak menerima ketikan/klik yang seharusnya
+     * ditolak selama gerbang masih terbuka.
+     */
+    if (document.body.classList.contains('exam-fullscreen-locked')) {
+        autosave.setLocked(true);
+    }
 
     // Kembalikan draf yang gagal terkirim sebelum sesi terkunci.
     if (typeof autosave.restoreDrafts === 'function') {

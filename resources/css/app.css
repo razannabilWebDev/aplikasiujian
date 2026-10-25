@@ -293,52 +293,82 @@
     | Blokir akses soal saat keluar fullscreen (celah ESC).
     | Overlay full-screen menutup seluruh area ujian. Hanya tombol
     | "Kembali ke Layar Penuh" di dalamnya yang bisa diklik.
+    |
+    | Blok ini DIPINDAH ke luar `@layer components` (lihat blok
+    | `.exam-fullscreen-blocker` tepat setelah `}` layer ini). Alasannya
+    | ada di sana.
     */
-    .exam-fullscreen-blocker {
-        position: fixed;
-        inset: 0;
-        z-index: 9999;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        background: color-mix(in srgb, var(--cbt-brand) 70%, black 30%);
-        padding: 1.5rem;
-    }
+}
 
-    .exam-fullscreen-blocker.hidden {
-        display: none !important;
-    }
+/*
+| OVERLAY PENGUNCI LAYAR PENUH — SENGAJA DI LUAR `@layer`.
+|
+| Di Tailwind v4, aturan yang tidak berada di dalam layer SELALU
+| mengalahkan aturan ber-layer, berapa pun `z-index`-nya. Layout ruang
+| ujian memasang `#toast-container` (`z-50`) di luar layer, jadi overlay
+| `z-index: 9999` di dalam `@layer components` tetap bisa tertutup toast
+| "Peringatan" — padahal toast itu justru muncul tepat saat siswa keluar
+| fullscreen. Menaruh aturan ini di luar layer membuat urutannya
+| berbanding langsung dengan kontainer toast (9999 > 50).
+|
+| Ini BUKAN desain baru: warna tetap token brand yang sama
+| (`color-mix` brand 70% + hitam), lebar panel tetap `min(28rem, …)`,
+| dan blur tetap 1px. Yang berubah hanya lapisannya.
+|
+| Pengunci berlaku sejak GERBANG "Masuk Layar Penuh" dibuka, bukan hanya
+| setelah siswa keluar fullscreen: `<dialog>` terbuka tidak
+| meng-inert-kan latar, jadi tanpa overlay ini siswa bisa menjawab soal
+| di belakang dialog tanpa memakai layar penuh.
+*/
+.exam-fullscreen-blocker {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--cbt-brand) 70%, black 30%);
+    padding: 1.5rem;
+}
 
-    .exam-fullscreen-blocker__content {
-        width: min(28rem, calc(100vw - 3rem));
-        text-align: center;
-    }
+.exam-fullscreen-blocker.hidden {
+    display: none !important;
+}
 
-    /*
-    | Kunci interaksi saat keluar fullscreen. Blur ringan + nonaktifkan
-    | pointer-events pada area soal dan navigasi. Overlay blocker
-    | tetap bisa diklik (pointer-events auto).
-    */
-    body.exam-fullscreen-locked [data-exam-room],
-    body.exam-fullscreen-locked [data-exam-nav],
-    body.exam-fullscreen-locked [data-exam-prev],
-    body.exam-fullscreen-locked [data-exam-next],
-    body.exam-fullscreen-locked [data-exam-submit],
-    body.exam-fullscreen-locked [data-question-block] input,
-    body.exam-fullscreen-locked [data-question-block] textarea,
-    body.exam-fullscreen-locked [data-question-block] label,
-    body.exam-fullscreen-locked [data-doubtful] {
-        pointer-events: none !important;
-        user-select: none !important;
-        filter: blur(1px);
-    }
+.exam-fullscreen-blocker__content {
+    width: min(28rem, calc(100vw - 3rem));
+    text-align: center;
+}
 
-    body.exam-fullscreen-locked #exam-fullscreen-blocker,
-    body.exam-fullscreen-locked #exam-fullscreen-blocker * {
-        pointer-events: auto !important;
-        filter: none !important;
-        user-select: auto !important;
-    }
+/*
+| Kunci interaksi saat layar penuh belum/tidak aktif. Blur ringan +
+| nonaktifkan pointer-events pada area soal dan navigasi. Overlay blocker
+| tetap bisa diklik (pointer-events auto).
+|
+| Ini hanya lapisan VISUAL. Penolakan `change`/`input` yang sesungguhnya
+| ada di `resources/js/exam/autosave.js` (`setLocked()`), karena klik
+| `<label>` lewat keyboard dan panah pada grup radio tetap memicu event
+| walau `pointer-events: none`.
+*/
+body.exam-fullscreen-locked [data-exam-room],
+body.exam-fullscreen-locked [data-exam-nav],
+body.exam-fullscreen-locked [data-exam-prev],
+body.exam-fullscreen-locked [data-exam-next],
+body.exam-fullscreen-locked [data-exam-submit],
+body.exam-fullscreen-locked [data-question-block] input,
+body.exam-fullscreen-locked [data-question-block] textarea,
+body.exam-fullscreen-locked [data-question-block] label,
+body.exam-fullscreen-locked [data-doubtful] {
+    pointer-events: none !important;
+    user-select: none !important;
+    filter: blur(1px);
+}
+
+body.exam-fullscreen-locked #exam-fullscreen-blocker,
+body.exam-fullscreen-locked #exam-fullscreen-blocker * {
+    pointer-events: auto !important;
+    filter: none !important;
+    user-select: auto !important;
 }
 
 /*

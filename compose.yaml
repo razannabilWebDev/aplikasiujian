@@ -15,11 +15,19 @@
 
 name: edulock
 
+# Rotasi log container supaya json-file tidak memenuhi disk VPS.
+x-default-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   # ------------------------------------------------------------------ caddy
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
+    logging: *default-logging
     ports:
       - "80:80"
       - "443:443"
@@ -37,6 +45,7 @@ services:
   nginx:
     image: nginx:1.27-alpine
     restart: unless-stopped
+    logging: *default-logging
     volumes:
       - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
@@ -56,6 +65,7 @@ services:
       dockerfile: Dockerfile
     image: edulock-app:latest
     restart: unless-stopped
+    logging: *default-logging
     env_file:
       - ${ENV_FILE:-.env}
     environment:
@@ -78,6 +88,7 @@ services:
     # Image sama dengan app (built sekali); jangan jalankan php-fpm di sini.
     image: edulock-app:latest
     restart: unless-stopped
+    logging: *default-logging
     command: ["php", "artisan", "schedule:work", "--no-interaction"]
     env_file:
       - ${ENV_FILE:-.env}
@@ -96,6 +107,7 @@ services:
   db:
     image: mysql:8.4
     restart: unless-stopped
+    logging: *default-logging
     environment:
       MYSQL_DATABASE: ${DB_DATABASE:-aplikasi_ujian}
       MYSQL_USER: ${DB_USERNAME:-ujian}
