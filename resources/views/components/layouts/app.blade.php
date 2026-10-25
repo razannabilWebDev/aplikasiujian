@@ -23,7 +23,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ isset($title) ? $title.' · '.config('app.name') : config('app.name') }}</title>
 
-    {{-- Cegah halaman ter-cache dibuka lewat tombol Back setelah logout --}}
+    {{--
+      Petunjuk cache untuk peramban lama. Sejak Chrome tetap memakai
+      bfcache untuk respons `no-store`, meta ini TIDAK cukup mencegah
+      halaman dibuka lagi lewat Back setelah logout. Penjaga yang
+      sebenarnya ada di `resources/js/navigation.js` (reload saat
+      `pageshow` dengan `persisted === true`).
+    --}}
     <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">
 
     {{--

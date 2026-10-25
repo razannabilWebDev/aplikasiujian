@@ -9,8 +9,20 @@ import Toast from './toast';
 import './theme';
 import './sidebar';
 import './auth/password-toggle';
+import { installRestoreReload } from './navigation';
 
 window.Toast = Toast;
+
+/*
+ * Halaman yang dikembalikan dari back/forward cache harus request ulang
+ * ke server. Tanpa ini, tombol Back/Forward bisa menampilkan data basi
+ * (daftar ujian, laporan, dashboard) dan di ruang ujian malah
+ * menghidupkan timer yang sudah di-`stop()` oleh `pagehide`.
+ *
+ * Dipasang di top-level, bukan DOMContentLoaded: listener harus sudah
+ * ada sebelum `pageshow` pertama pada restore bfcache.
+ */
+installRestoreReload();
 
 /**
  * Terjemahkan flash message dari server (Laravel session) menjadi toast.

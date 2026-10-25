@@ -33,6 +33,7 @@ import { createHeartbeat } from './heartbeat';
 import { createTimer } from './timer';
 import { installGuard } from './guard';
 import { installFullscreenGuard } from './fullscreen';
+import { installBackGuard } from './back-guard';
 
 const STORAGE_KEY = 'exam:text-scale';
 
@@ -131,7 +132,9 @@ function bindNavigation(root) {
     const blocks = [...root.querySelectorAll('[data-question-block]')];
 
     if (blocks.length === 0) {
-        return;
+        return {
+            url: () => window.location.href,
+        };
     }
 
     const counter = document.querySelector('[data-exam-counter]');
@@ -169,7 +172,13 @@ function bindNavigation(root) {
         prevButton?.toggleAttribute('disabled', current === 0);
         nextButton?.toggleAttribute('disabled', current === blocks.length - 1);
 
-        window.history.replaceState(null, '', `#q${position}`);
+        /*
+         * State history DIPERTAHANKAN, bukan di-null-kan. `back-guard.js`
+         * menaruh penanda `examBackGuard` di state entry-nya; kalau
+         * `replaceState(null, ...)` menghapusnya, setiap reload akan
+         * menambah entry penjaga baru dan tombol Back menumpuk history.
+         */
+        window.history.replaceState(window.history.state, '', `#q${position}`);
     }
 
     function step(offset) {
@@ -192,6 +201,28 @@ function bindNavigation(root) {
     });
 
     show(readInitialPosition(blocks));
+
+    return {
+        /**
+         * URL soal yang SEDANG tampil.
+         *
+         * Dipakai penjaga tombol Back (`back-guard.js`) ketika ia harus
+         * menambah entry history baru. Entry lama bisa menyimpan hash
+         * soal yang berbeda, jadi `window.location.href` saja tidak
+         * cukup -- reload setelah Back akan mendarat di soal yang salah.
+         *
+         * @returns {string}
+         */
+        url() {
+            const position = Number(blocks[current]?.dataset.position);
+
+            if (!Number.isFinite(position)) {
+                return window.location.href;
+            }
+
+            return `${window.location.pathname}${window.location.search}#q${position}`;
+        },
+    };
 }
 
 /* ------------------------------------------------------------------ */
@@ -368,8 +399,10 @@ function init() {
 
     // Tanpa blok soal, navigasi tidak punya yang ditampilkan. Timer dan
     // kontrol ukuran teks tetap dipasang supaya halaman tetap hidup.
+    let navigation = null;
+
     if (room) {
-        bindNavigation(room);
+        navigation = bindNavigation(room);
     }
 
     bindTextSize();
@@ -397,6 +430,14 @@ function init() {
      */
     let beatNow = () => {};
     let autosave = null;
+    let backGuard = null;
+
+    /*
+     * `final` berarti sesi sudah tidak boleh dilanjutkan (submit berhasil,
+     * waktu habis, atau dikunci). Selama masih false, tombol Back ditahan
+     * di ruang ujian; setelah true, Back boleh membawa siswa keluar.
+     */
+    let final = false;
 
     /*
      * Guard dipasang lebih dulu, sebelum timer, karena blokir ringan
@@ -501,6 +542,9 @@ function init() {
     timer.set(Number(config.remaining_seconds) || 0);
 
     function stopEverything() {
+        final = true;
+
+        backGuard?.stop();
         timer.stop();
         heartbeat.stop();
 
@@ -566,10 +610,57 @@ function init() {
         clearDrafts(config.session_id);
     }
 
+    /*
+     * Penjaga tombol Back (PRD § 2B: siswa tidak boleh meninggalkan
+     * ruang ujian). Dipasang setelah autosave siap supaya reload yang
+     * dipicu Back sempat menyelesaikan jawaban yang masih di-debounce.
+     *
+     * Urutan `onBlocked` tidak boleh diacak:
+     *   1. flush auto-save + simpan draf kalau gagal (pola yang sama
+     *      dengan `reportExit`);
+     *   2. kuras antrean pelanggaran;
+     *   3. MATIKAN guard & fullscreen SEBELUM reload. Reload membuat
+     *      peramban keluar dari layar penuh; tanpa stop, `fullscreen.js`
+     *      akan menganggapnya pelanggaran dan bisa mengunci siswa
+     *      padahal ia tetap berada di ujian (gerbang layar penuh muncul
+     *      lagi setelah reload);
+     *   4. reload -- server memvalidasi ulang sesi lewat `exam.active`.
+     */
+    backGuard = installBackGuard({
+        isActive: () => !final,
+        url: () => navigation?.url() ?? window.location.href,
+        onBlocked: async () => {
+            const flushed = await flushWithTimeout(autosave, 1500);
+            const drafts = snapshotDraftsFromAutosave(autosave);
+
+            if (!flushed && drafts.length > 0) {
+                saveDrafts(config.session_id, drafts);
+            } else {
+                clearDrafts(config.session_id);
+            }
+
+            guard?.flushNow();
+            guard?.stop();
+            fullscreen?.stop();
+            timer.stop();
+            heartbeat.stop();
+
+            window.location.reload();
+        },
+    });
+
     bindSubmit({
         config,
         autosave,
         onFinished: () => {
+            /*
+             * Sesi selesai: penjaga Back tidak boleh menahan siswa lagi.
+             * Tanpa ini, menekan Back tepat setelah submit bisa memicu
+             * reload ruang ujian sebelum redirect ke daftar ujian.
+             */
+            final = true;
+            backGuard?.stop();
+
             timer.stop();
 
             /*
