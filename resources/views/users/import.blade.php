@@ -190,7 +190,7 @@
         </x-card>
 
         <div class="mt-6 flex flex-wrap items-center gap-3">
-            <x-button type="submit" data-import-submit>
+            <x-button type="submit" data-import-submit data-loading-label="Mengunggah dan membaca berkas…">
                 <x-icon name="upload" /> Baca &amp; Periksa Baris
             </x-button>
             <x-button :href="route('users.import.template')" variant="secondary">
@@ -201,6 +201,13 @@
             </x-button>
             <x-button :href="route('users.index')" variant="ghost">Batal</x-button>
         </div>
+
+        {{-- Sama seperti impor Word: membaca CSV/Excel terjadi di server
+             setelah unggahan selesai. Menutup halaman membatalkan proses. --}}
+        <p class="mt-2 text-caption text-secondary">
+            Proses membaca berkas berjalan di server. Jangan tutup halaman ini
+            sampai pratinjau baris tampil.
+        </p>
     </form>
 
     @vite('resources/js/questions/import.js')

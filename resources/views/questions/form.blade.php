@@ -43,7 +43,7 @@
                 </x-card>
 
                 <div class="flex flex-wrap gap-3">
-                    <x-button type="submit">{{ $editing ? 'Simpan Perubahan' : 'Simpan Soal' }}</x-button>
+                    <x-button type="submit" data-loading-label="Menyimpan…">{{ $editing ? 'Simpan Perubahan' : 'Simpan Soal' }}</x-button>
                     <x-button :href="route('questions.index')" variant="secondary">Batal</x-button>
                 </div>
             </div>

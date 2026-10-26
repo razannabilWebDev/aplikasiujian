@@ -81,7 +81,7 @@ class QuestionImportController extends Controller
         if ($questions === []) {
             return back()
                 ->withInput()
-                ->withErrors(['file' => 'Tidak ada soal yang terdeteksi. Periksa format dokumen sesuai template baku.']);
+                ->withErrors(['file' => 'Tidak ada soal yang terdeteksi. Pastikan setiap soal diawali nomor (mis. "1.", "1)", "Soal 1.", "No. 1", atau daftar otomatis Word) dan opsi memakai huruf A–E (boleh juga daftar huruf otomatis Word). Template baku bisa diunduh sebagai contoh.']);
         }
 
         // Bersihkan gambar dari sesi import sebelumnya (dokumen yang tidak

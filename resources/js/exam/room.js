@@ -532,6 +532,19 @@ function init() {
         // jangan mencatat `fullscreen_exit` generik lagi di sini.
         onResumeDenied: () => {},
         /*
+         * Tombol "Putar ke Portrait" bisa ditolak perangkat (OEM yang
+         * membatasi Screen Orientation API). Beri tahu siswa apa yang
+         * harus dilakukan alih-alih membiarkan tombol seolah tidak
+         * berfungsi -- batas jujur, bukan janji bahwa web bisa selalu
+         * memulihkan orientasi.
+         */
+        onOrientationDenied: () => {
+            Toast.warning(
+                'Perangkat tidak mengizinkan putar otomatis. Aktifkan auto-rotate lalu putar HP.',
+                'Tidak Bisa Memutar',
+            );
+        },
+        /*
          * Selama gerbang layar penuh atau modal paksa kembali tampil,
          * jawaban TIDAK BOLEH tersimpan. `pointer-events: none` dari CSS
          * hanya memblokir tetikus: mengklik `<label>` pembungkus radio

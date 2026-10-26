@@ -41,6 +41,7 @@
 import Toast from '../toast';
 import { isTerminal, readConfig, reportRecoverable, reportTerminal, send } from './bridge';
 import { sleep, waitBefore } from './backoff';
+import { saveStatusView, shouldAnnounce } from './save-status';
 
 /**
  * Warna grid navigasi. HARUS sama persis dengan yang dirender
@@ -141,6 +142,28 @@ export function createAutosave(options) {
     let closed = false;
     let lastFailureToast = 0;
 
+    /**
+     * Soal yang request-nya sedang berjalan. Dipakai indikator simpan
+     * (`[data-save-status]`), BUKAN untuk keputusan penyimpanan -- itu
+     * tetap milik `chains` dan `confirmed`.
+     */
+    const savingIds = new Set();
+
+    /** Hasil percobaan terakhir: 'saved' | 'failed' | null. */
+    let lastOutcome = null;
+
+    /** Apakah ada jawaban yang pernah dikonfirmasi server. */
+    let hasSaved = false;
+
+    /*
+     * Pengumuman pembaca layar dipisah dari teks yang terlihat: teks
+     * boleh berubah sesering request, tetapi `aria-live` hanya diisi
+     * pada keadaan final dan maksimal sekali per `ANNOUNCE_INTERVAL_MS`.
+     */
+    let lastStatusText = '';
+    let lastAnnouncedAt = 0;
+    let statusReady = false;
+
     /* ---------------------------------------------------------------- */
     /* Pembacaan DOM                                                    */
     /* ---------------------------------------------------------------- */
@@ -173,12 +196,74 @@ export function createAutosave(options) {
         return `${answer ?? ''}|${isDoubtful ? '1' : '0'}`;
     }
 
+    /**
+     * Cerminkan keadaan simpan ke baris progres (DESIGN_SYSTEM.md § 30).
+     *
+     * Teks yang terlihat mengikuti setiap perubahan; pengumuman pembaca
+     * layar hanya untuk keadaan final dan di-throttle. Keduanya dipisah
+     * karena mengetik uraian memicu satu request tiap 500 ms -- kalau
+     * `aria-live` ikut berubah setiap kali, siswa pengguna pembaca layar
+     * tidak akan pernah selesai mendengar soalnya.
+     */
+    function refreshSaveStatus() {
+        const view = saveStatusView({
+            saving: savingIds.size,
+            outcome: lastOutcome,
+            hasSaved,
+        });
+
+        const wrapper = document.querySelector('[data-save-status]');
+        const textEl = document.querySelector('[data-save-status-text]');
+        const spinner = document.querySelector('[data-save-spinner]');
+
+        if (textEl) {
+            textEl.textContent = view.text;
+        }
+
+        if (spinner) {
+            spinner.hidden = !view.busy;
+        }
+
+        if (wrapper) {
+            wrapper.classList.toggle('text-danger', view.tone === 'danger');
+            wrapper.classList.toggle('text-secondary', view.tone !== 'danger');
+        }
+
+        // Render pertama hanya menyiapkan keadaan; jangan mengumumkan
+        // "Tersimpan otomatis" tepat saat halaman dibuka.
+        if (!statusReady) {
+            statusReady = true;
+            lastStatusText = view.text;
+            lastAnnouncedAt = Date.now();
+
+            return;
+        }
+
+        const announcer = document.querySelector('[data-save-announcer]');
+
+        if (announcer && shouldAnnounce({
+            previousText: lastStatusText,
+            next: view,
+            now: Date.now(),
+            lastAnnouncedAt,
+        })) {
+            announcer.textContent = view.text;
+            lastAnnouncedAt = Date.now();
+        }
+
+        lastStatusText = view.text;
+    }
+
     function markSaving(questionId) {
         navOf(questionId)?.classList.add('exam-nav-saving');
+        savingIds.add(Number(questionId));
+        refreshSaveStatus();
     }
 
     function clearSaving(questionId) {
         navOf(questionId)?.classList.remove('exam-nav-saving');
+        savingIds.delete(Number(questionId));
+        refreshSaveStatus();
     }
 
     /**
@@ -237,6 +322,11 @@ export function createAutosave(options) {
     }
 
     function notifyFailure(error) {
+        // Status di baris progres harus sudah benar SEBELUM toast:
+        // "Gagal menyimpan" adalah keadaan final, bukan efek samping.
+        lastOutcome = 'failed';
+        refreshSaveStatus();
+
         const now = Date.now();
 
         if (now - lastFailureToast < FAILURE_TOAST_INTERVAL_MS) {
@@ -303,6 +393,11 @@ export function createAutosave(options) {
                  */
                 if (sequences.get(questionId) === sequence) {
                     applyServerState(questionId, envelope);
+                } else {
+                    // Balasan basi tidak boleh diterapkan, tetapi indikator
+                    // "Menyimpan…" untuk soal ini tetap harus dilepas --
+                    // kalau tidak, status bisa tertinggal selamanya.
+                    clearSaving(questionId);
                 }
 
                 return { ok: true };
@@ -319,12 +414,16 @@ export function createAutosave(options) {
                 if (reportRecoverable(error)) {
                     // 422: jawabannya ditolak. Mengulangnya tidak akan
                     // mengubah apa pun -- jangan buang kuota rate limit.
+                    // Tandai gagal DULU supaya status tidak sempat
+                    // berkedip "Tersimpan" sebelum kembali ke "Gagal".
+                    lastOutcome = 'failed';
                     clearSaving(questionId);
 
                     return { ok: false, rejected: true };
                 }
 
                 if (!error.transient) {
+                    lastOutcome = 'failed';
                     clearSaving(questionId);
                     notifyFailure(error);
 
@@ -344,6 +443,7 @@ export function createAutosave(options) {
          * yang Dikonfirmasi server -- yang, karena tidak ada warna
          * optimistis, memang sudah benar sejak awal.
          */
+        lastOutcome = 'failed';
         clearSaving(questionId);
         notifyFailure();
 
@@ -374,6 +474,10 @@ export function createAutosave(options) {
             block.dataset.answered = String(answered);
             block.dataset.doubtful = String(doubtful);
         }
+
+        // Konfirmasi server = satu-satunya sumber "Tersimpan".
+        lastOutcome = 'saved';
+        hasSaved = true;
 
         clearSaving(questionId);
         paintNav(questionId, answered, doubtful);
@@ -615,6 +719,7 @@ export function createAutosave(options) {
     }
 
     bindAll();
+    refreshSaveStatus();
 
     /*
      * `pagehide` dipakai, bukan `beforeunload`, karena `beforeunload`

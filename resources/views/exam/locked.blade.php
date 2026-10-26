@@ -45,7 +45,7 @@
                         placeholder="XXXXXXXX" />
                 </div>
                 <div class="flex justify-center">
-                    <x-button variant="primary" type="submit">Kirim Token</x-button>
+                    <x-button variant="primary" type="submit" data-loading-label="Memeriksa token…">Kirim Token</x-button>
                 </div>
             </form>
 

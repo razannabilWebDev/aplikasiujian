@@ -42,7 +42,101 @@ const EXIT_ID = 'exam-fullscreen-exit';
 
 const TRIGGER_SELECTOR = '[data-exam-fullscreen-enter]';
 
+const ORIENTATION_FIX_SELECTOR = '[data-exam-orientation-fix]';
+
 const VISIBILITY_MIN_MS = 1500;
+
+/**
+ * Jeda sebelum `unlock()` setelah tombol "Putar ke Portrait" berhasil.
+ *
+ * `lock()` sudah dijanjikan selesai SETELAH orientasi diterapkan, tetapi
+ * sebagian peramban Android baru menggambar ulang beberapa frame kemudian.
+ * Menunggu sebentar mencegah `unlock()` membatalkan lock sebelum layar
+ * sempat berputar.
+ */
+const ORIENTATION_SETTLE_MS = 500;
+
+/**
+ * Akses `screen.orientation` dengan aman.
+ *
+ * Node (test) dan peramban lama tidak punya `screen`, dan peramban yang
+ * memblokir API ini bisa melempar saat propertinya disentuh.
+ *
+ * @returns {ScreenOrientation|null}
+ */
+function orientationApi() {
+    try {
+        return globalThis.screen?.orientation ?? null;
+    } catch {
+        return null;
+    }
+}
+
+function supportsOrientationLock() {
+    const orientation = orientationApi();
+
+    return Boolean(orientation && typeof orientation.lock === 'function');
+}
+
+/**
+ * Lepaskan kunci orientasi yang mungkin tertinggal dari sesi fullscreen
+ * sebelumnya. Ini BUKAN penguncian portrait: setelah `unlock()`, layar
+ * kembali mengikuti sensor perangkat (auto-rotate).
+ *
+ * Chrome Android kadang mempertahankan orientasi terakhir saat keluar
+ * fullscreen (lihat WHATWG Fullscreen #202). Tanpa `unlock()` eksplisit,
+ * halaman bisa "terkunci" landscape meski HP dipegang portrait.
+ */
+function unlockOrientation() {
+    try {
+        orientationApi()?.unlock?.();
+    } catch {
+        // Peramban menolak / tidak mendukung: abaikan, bukan jalur kritis.
+    }
+}
+
+function mediaMatches(query) {
+    try {
+        return globalThis.matchMedia?.(query)?.matches === true;
+    } catch {
+        return false;
+    }
+}
+
+function isLandscape() {
+    if (typeof globalThis.matchMedia === 'function') {
+        return mediaMatches('(orientation: landscape)');
+    }
+
+    const width = Number(globalThis.window?.innerWidth) || 0;
+    const height = Number(globalThis.window?.innerHeight) || 0;
+
+    return width > height;
+}
+
+function isCoarsePointer() {
+    return mediaMatches('(pointer: coarse)');
+}
+
+/**
+ * Apakah tombol pemulihan orientasi perlu ditampilkan?
+ *
+ * Hanya di perangkat sentuh yang sedang landscape dan peramban yang
+ * mendukung `screen.orientation.lock`. Di portrait/desktop tombol tidak
+ * berguna dan hanya menambah distraksi.
+ *
+ * Diekspor supaya keputusan murni ini bisa diuji tanpa DOM.
+ *
+ * @param {{landscape?: boolean, coarsePointer?: boolean, lockSupported?: boolean}} state
+ * @returns {boolean}
+ */
+export function shouldOfferOrientationFix({
+    landscape = false,
+    coarsePointer = false,
+    lockSupported = false,
+} = {}) {
+    return Boolean(landscape && coarsePointer && lockSupported);
+}
 
 /**
  * @param {{
@@ -52,10 +146,13 @@ const VISIBILITY_MIN_MS = 1500;
  *   onWarning?: ((result: Object|null) => void)|null,
  *   onResumeDenied?: (() => void)|null,
  *   onLockChange?: ((locked: boolean) => void)|null,
+ *   onOrientationDenied?: (() => void)|null,
  * }} options `onLockChange` dipanggil setiap kali overlay kunci
  *   dinyalakan/dilepas. Dipakai `room.js` untuk menghentikan auto-save
  *   selama soal tidak boleh dijawab (klik label, Enter di textarea, dan
  *   panah radio tidak bisa dicegah hanya dengan CSS `pointer-events`).
+ *   `onOrientationDenied` dipanggil bila peramban menolak
+ *   `screen.orientation.lock()` dari tombol "Putar ke Portrait".
  * @returns {{stop: () => void}|null}
  */
 export function installFullscreenGuard({
@@ -65,6 +162,7 @@ export function installFullscreenGuard({
     onWarning = null,
     onResumeDenied = null,
     onLockChange = null,
+    onOrientationDenied = null,
 } = {}) {
     const supported = typeof document.documentElement.requestFullscreen === 'function'
         && document.fullscreenEnabled;
@@ -150,18 +248,111 @@ export function installFullscreenGuard({
     }
 
     function requestFullscreen() {
-        try {
-            const result = document.documentElement.requestFullscreen();
+        let result = null;
 
-            if (result && typeof result.then === 'function') {
-                return result;
-            }
+        try {
+            result = document.documentElement.requestFullscreen();
         } catch {
             // Element danger langsung dilempar di peramban tertentu.
         }
 
-        return Promise.resolve();
+        const promise = result && typeof result.then === 'function'
+            ? result
+            : Promise.resolve();
+
+        /*
+         * Setelah fullscreen benar-benar aktif, buang sisa kunci orientasi
+         * dari sesi sebelumnya. Chrome Android baru mau melepas lock saat
+         * dokumen kembali fullscreen, jadi ini adalah titik paling andal
+         * untuk "auto-resync" tanpa memaksa portrait.
+         */
+        return promise.then(() => {
+            unlockOrientation();
+        });
     }
+
+    /* -------------------------------------------------------------- */
+    /* Tombol pemulihan orientasi ("Putar ke Portrait")               */
+    /* -------------------------------------------------------------- */
+
+    const orientationFixButton = document.querySelector?.(ORIENTATION_FIX_SELECTOR) ?? null;
+
+    /*
+     * Tombol hanya berguna di perangkat sentuh yang sedang landscape.
+     * `screen.orientation.lock()` di Chrome Android mensyaratkan dokumen
+     * fullscreen; karena itu tombol ini tidak ditampilkan di desktop, dan
+     * saat diklik dari luar fullscreen ia meminta fullscreen lebih dulu.
+     */
+    const refreshOrientationFix = () => {
+        if (!orientationFixButton) {
+            return;
+        }
+
+        const visible = !stopped && shouldOfferOrientationFix({
+            landscape: isLandscape(),
+            coarsePointer: isCoarsePointer(),
+            lockSupported: supportsOrientationLock(),
+        });
+
+        // `hidden` dan `inline-flex` di-toggle bersamaan supaya hasilnya
+        // tidak bergantung pada urutan utility di CSS hasil build.
+        orientationFixButton.classList.toggle('hidden', !visible);
+        orientationFixButton.classList.toggle('inline-flex', visible);
+    };
+
+    const landscapeMedia = typeof globalThis.matchMedia === 'function'
+        ? globalThis.matchMedia('(orientation: landscape)')
+        : null;
+
+    const onOrientationChange = () => refreshOrientationFix();
+
+    try {
+        orientationApi()?.addEventListener?.('change', onOrientationChange);
+        landscapeMedia?.addEventListener?.('change', onOrientationChange);
+    } catch {
+        // Peramban lama: abaikan, tombol tetap dievaluasi saat dipasang.
+    }
+
+    window.addEventListener?.('orientationchange', onOrientationChange);
+
+    refreshOrientationFix();
+
+    const onOrientationFixClick = async () => {
+        if (stopped) {
+            return;
+        }
+
+        try {
+            /*
+             * `lock()` ditolak kalau dokumen belum fullscreen. Klik ini
+             * masih user gesture, jadi requestFullscreen() diizinkan.
+             * requestFullscreen() juga melakukan auto-unlock setelah
+             * fullscreen aktif -- urutannya aman karena lock dipanggil
+             * setelah promise-nya selesai.
+             */
+            if (!(document.fullscreenElement ?? document.webkitFullscreenElement)) {
+                await requestFullscreen();
+            }
+
+            const orientation = orientationApi();
+
+            if (!orientation || typeof orientation.lock !== 'function') {
+                onOrientationDenied?.();
+
+                return;
+            }
+
+            await orientation.lock('portrait');
+
+            // Jangan kunci permanen: lepas lagi setelah orientasi stabil
+            // supaya siswa bebas memutar perangkat seperti semula.
+            window.setTimeout(() => unlockOrientation(), ORIENTATION_SETTLE_MS);
+        } catch {
+            onOrientationDenied?.();
+        }
+    };
+
+    orientationFixButton?.addEventListener('click', onOrientationFixClick);
 
     /**
      * Laporkan satu peristiwa keluar. Hanya satu laporan boleh berjalan
@@ -238,6 +429,10 @@ export function installFullscreenGuard({
 
         openDialog(exitModal);
         lockExamUI();
+
+        // Lepas sisa kunci orientasi segera setelah fullscreen berakhir.
+        unlockOrientation();
+
         void reportExit();
     };
 
@@ -267,6 +462,7 @@ export function installFullscreenGuard({
             if (!active && entered && !exitModal.open) {
                 openDialog(exitModal);
                 lockExamUI();
+                unlockOrientation();
                 void reportExit();
             }
         }, 150);
@@ -378,10 +574,19 @@ export function installFullscreenGuard({
             document.removeEventListener('fullscreenchange', onFullscreenChange);
             gate.removeEventListener('cancel', keepOpen);
             exitModal.removeEventListener('cancel', keepOpen);
+            window.removeEventListener?.('orientationchange', onOrientationChange);
+
+            try {
+                orientationApi()?.removeEventListener?.('change', onOrientationChange);
+                landscapeMedia?.removeEventListener?.('change', onOrientationChange);
+            } catch {
+                // Peramban lama: tidak ada listener yang perlu dilepas.
+            }
 
             detachGateClose();
             detachExitClose();
 
+            unlockOrientation();
             unlockExamUI();
             closeDialog(gate);
             closeDialog(exitModal);
@@ -459,6 +664,10 @@ function installVisibilityFallback({ onExit = null, onLocked = null, onWarning =
 
         hiddenAt = null;
 
+        // Pindah aplikasi bisa meninggalkan lock orientasi di sebagian
+        // peramban Android; bersihkan saat halaman terlihat lagi.
+        unlockOrientation();
+
         // < 1,5 detik tetap dicatat untuk audit, tetapi server menandainya
         // `counted: false` sehingga tidak menambah strike.
         void report(durationMs);
@@ -472,6 +681,7 @@ function installVisibilityFallback({ onExit = null, onLocked = null, onWarning =
         stop() {
             stopped = true;
             document.removeEventListener('visibilitychange', onVisibilityChange);
+            unlockOrientation();
         },
     };
 }

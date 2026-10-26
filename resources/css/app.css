@@ -184,6 +184,61 @@
     }
 
     /*
+    | Indikator tunggu (DESIGN_SYSTEM.md § 30).
+    |
+    | Ditulis sebagai komponen, bukan utility yang dipasang dari
+    | JavaScript, dengan alasan yang sama seperti `.exam-nav-saving`:
+    | kelas yang hanya hidup di dalam JS bisa ter-purge dari hasil build,
+    | dan tombol yang tetap menyala saat request berjalan adalah bug
+    | fungsional (klik ganda), bukan sekadar hiasan yang hilang.
+    |
+    | `border-current` membuat satu kelas ini cukup untuk tombol navy
+    | (spinner putih), tombol putih (spinner navy), dan teks sekunder.
+    | Ukuran `size-3` dipakai di baris progres ruang ujian supaya
+    | tidak menarik perhatian dari soal.
+    */
+    .spinner {
+        @apply inline-block size-4 shrink-0 rounded-full border-2 border-current;
+        border-right-color: transparent;
+        animation: edu-spin 0.7s linear infinite;
+        vertical-align: -0.125em;
+    }
+
+    .spinner-sm {
+        @apply size-3;
+    }
+
+    /*
+    | Placeholder tunggu untuk konten yang dimuat lewat `fetch()`
+    | (mis. form soal inline) dan status sibuk pada kontrol yang tidak
+    | boleh diklik dua kali. Ditulis sebagai komponen karena kelasnya
+    | dipasang dari JavaScript: utility yang hanya hidup di .js bisa
+    | ter-purge, dan placeholder tanpa spinner lebih buruk daripada
+    | tidak ada placeholder sama sekali.
+    */
+    .inline-loading {
+        @apply flex items-center gap-2 py-3 text-label text-secondary;
+    }
+
+    .is-loading {
+        @apply opacity-50;
+        pointer-events: none;
+    }
+
+    /*
+    | Aksesibilitas: putaran tanpa henti adalah pemicu vestibular yang
+    | dikenal. Saat pengguna meminta gerak dikurangi, cincin tetap
+    | tampil (jadi "sedang memproses" masih terbaca) tetapi diam.
+    */
+    @media (prefers-reduced-motion: reduce) {
+        .spinner {
+            animation: none;
+            border-right-color: currentColor;
+            opacity: 0.6;
+        }
+    }
+
+    /*
     | Blokir ringan ruang ujian (sub-tahap 1B3a).
     |
     | Aturan `user-select` TIDAK ditulis sebagai utility di markup
@@ -298,6 +353,19 @@
     | `.exam-fullscreen-blocker` tepat setelah `}` layer ini). Alasannya
     | ada di sana.
     */
+}
+
+/*
+| Keyframes spinner (DESIGN_SYSTEM.md § 30).
+|
+| Ditulis di luar `@layer` dengan sengaja: `@keyframes` tidak ikut
+| cascade layer, dan menaruhnya di sini membuatnya mustahil hilang
+| bersama aturan komponen lain saat layer di-purge.
+*/
+@keyframes edu-spin {
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 /*

@@ -210,7 +210,7 @@
                 <label class="mt-2 block text-caption text-secondary">Alasan (opsional)</label>
                 <input type="text" name="reason" maxlength="255" class="mt-1 w-full rounded-md border border-line px-3 py-2 text-sm" placeholder="Siswa kembali ke pengawas">
                 <div class="mt-3 flex justify-end">
-                    <x-button variant="secondary" type="submit">Buat Token</x-button>
+                    <x-button variant="secondary" type="submit" data-loading-label="Membuat token…">Buat Token</x-button>
                 </div>
             </form>
 
@@ -219,7 +219,7 @@
                         <p class="text-sm font-medium text-danger">Tolak & Nilai Sekarang</p>
                         <p class="mt-1 text-caption text-secondary">Sesi akan ditutup dan dinilai dari seluruh jawaban yang tersimpan di server.</p>
                         <div class="mt-3 flex justify-end">
-                            <x-button variant="danger" type="submit">Tolak & Nilai Sekarang</x-button>
+                            <x-button variant="danger" type="submit" data-loading-label="Menilai…">Tolak & Nilai Sekarang</x-button>
                         </div>
                     </form>
                 </div>
@@ -419,7 +419,7 @@
                                            ])>
                                 </label>
 
-                                <x-button type="submit" variant="primary">
+                                <x-button type="submit" variant="primary" data-loading-label="Menyimpan nilai…">
                                     <x-icon name="success" /> Simpan Nilai
                                 </x-button>
                             </div>

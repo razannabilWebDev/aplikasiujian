@@ -41,7 +41,7 @@
             </x-card>
 
             <div class="mt-6 flex flex-wrap gap-3">
-                <x-button type="submit">Simpan Kata Sandi Baru</x-button>
+                <x-button type="submit" data-loading-label="Menyimpan…">Simpan Kata Sandi Baru</x-button>
                 <x-button :href="route('users.index')" variant="secondary">Batal</x-button>
             </div>
         </form>

@@ -1,8 +1,17 @@
 /**
  * Import Soal dari Word (.docx) — PRD § 2C.
+ *
  * Progressive enhancement: tanpa JS, form tetap bekerja penuh (server yang
  * menangani unggah, pratinjau, dan validasi).
+ *
+ * Status tunggu tombol unggah TIDAK ditangani di sini: tombolnya memakai
+ * `data-loading-label` dan `resources/js/loading.js` yang memasangnya
+ * untuk semua form. Hanya pratinjau yang butuh label dinamis (jumlah soal
+ * terpilih), jadi hanya bagian itu yang memanggil `beginBusy()` langsung.
  */
+
+import { beginBusy } from '../loading';
+
 (function () {
     'use strict';
 
@@ -12,7 +21,6 @@
         const fileInput = form.querySelector('[data-import-file]');
         const dropZone = form.querySelector('[data-import-drop]');
         const label = form.querySelector('[data-import-label]');
-        const submit = form.querySelector('[data-import-submit]');
 
         // --- Drag & drop: seret berkas ke area unggah. ---
         if (fileInput && dropZone) {
@@ -56,31 +64,29 @@
             });
         }
 
-        // --- Status unggah: tombol dinonaktifkan + teks diganti. ---
-        if (submit && fileInput) {
-            form.addEventListener('submit', () => {
-                if (!fileInput.files.length) {
-                    return;
-                }
-                submit.disabled = true;
-                submit.classList.add('pointer-events-none');
-                submit.innerHTML = 'Membaca dokumen…';
-            });
-        }
+        // --- Status unggah: lihat `data-loading-label` + loading.js. ---
     }
 
     const previewForm = document.querySelector('[data-import-preview-form]');
 
     if (previewForm) {
         const save = previewForm.querySelector('[data-import-save]');
+        const saveLabel = previewForm.querySelector('[data-import-save-label]');
 
         if (save) {
             // Teks tombol menyesuaikan jumlah butir yang dipertahankan.
+            // Yang diubah hanya isi span label, bukan `innerHTML` tombol:
+            // mengganti seluruh isi tombol akan membuang ikon dari Blade.
+            const countSelected = () => previewForm.querySelectorAll(
+                'input[name$="[keep]"]:checked',
+            ).length;
+
             const updateLabel = () => {
-                const checked = previewForm.querySelectorAll(
-                    'input[name$="[keep]"]:checked',
-                ).length;
-                save.innerHTML = `Simpan ${checked} Soal ke Bank Soal`;
+                if (!saveLabel) {
+                    return;
+                }
+
+                saveLabel.textContent = `Simpan ${countSelected()} Soal ke Bank Soal`;
             };
 
             previewForm
@@ -89,8 +95,7 @@
             updateLabel();
 
             previewForm.addEventListener('submit', () => {
-                save.disabled = true;
-                save.classList.add('pointer-events-none');
+                beginBusy(save, `Menyimpan ${countSelected()} soal…`);
             });
         }
     }

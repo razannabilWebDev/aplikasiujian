@@ -70,7 +70,7 @@
             </div>
         </div>
 
-        <x-button type="submit" class="w-full">Masuk</x-button>
+        <x-button type="submit" class="w-full" data-loading-label="Memeriksa…">Masuk</x-button>
     </form>
 
     {{-- Akun demo dibuat oleh DatabaseSeeder (Fase 0 - Fondasi) --}}

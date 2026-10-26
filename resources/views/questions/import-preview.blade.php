@@ -290,11 +290,17 @@
         @enderror
 
         <div class="mt-6 flex flex-wrap items-center gap-3">
-            <x-button type="submit" data-import-save>
-                <x-icon name="upload" /> Simpan {{ $total }} Soal ke Bank Soal
+            <x-button type="submit" data-import-save data-loading-label="Menyimpan soal…">
+                <x-icon name="upload" />
+                <span data-import-save-label>Simpan {{ $total }} Soal ke Bank Soal</span>
             </x-button>
             <x-button :href="route('questions.import')" variant="ghost">Kembali ke unggah</x-button>
         </div>
+
+        <p class="mt-2 text-caption text-secondary">
+            Soal disimpan satu per satu. Jangan tutup halaman ini sampai
+            daftar Bank Soal muncul.
+        </p>
     </form>
 
     @vite('resources/js/questions/import.js')

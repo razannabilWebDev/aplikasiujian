@@ -22,6 +22,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ isset($title) ? $title.' · '.config('app.name') : config('app.name') }}</title>
 
+    @include('partials.head-icons')
+
     {{--
       Petunjuk cache untuk peramban lama. Bukan penjaga utama: Chrome
       tetap memakai bfcache untuk respons `no-store`, jadi halaman lama

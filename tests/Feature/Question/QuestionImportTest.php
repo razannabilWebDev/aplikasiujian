@@ -19,6 +19,7 @@ use Illuminate\Support\MessageBag;
 use PhpOffice\PhpWord\IOFactory;
 use PhpOffice\PhpWord\PhpWord;
 use PhpOffice\PhpWord\Settings;
+use PhpOffice\PhpWord\Style;
 use RuntimeException;
 use Tests\TestCase;
 use ZipArchive;
@@ -60,15 +61,29 @@ final class QuestionImportTest extends TestCase
      * Bungkus berkas .docx asli (dibuat via PhpWord) sebagai UploadedFile.
      *
      * @param  array<int, mixed>  $lines
+     * @param  array<string, list<array<string, mixed>>>  $numberingStyles  nama style => level numbering
      */
-    private function docxUpload(array $lines, ?string $imagePath = null): UploadedFile
+    private function docxUpload(array $lines, ?string $imagePath = null, array $numberingStyles = []): UploadedFile
     {
         $phpWord = new PhpWord;
         $section = $phpWord->addSection();
 
+        foreach ($numberingStyles as $name => $levels) {
+            Style::addNumberingStyle($name, ['type' => 'multilevel', 'levels' => $levels]);
+        }
+
         foreach ($lines as $line) {
             if (is_string($line)) {
                 $section->addText($line);
+            } elseif (isset($line['list'])) {
+                // Butir daftar otomatis Word: nomor/huruf hanya ada di
+                // metadata numbering, tidak di teks paragraf.
+                $section->addListItem(
+                    (string) $line['list']['text'],
+                    (int) ($line['list']['depth'] ?? 0),
+                    null,
+                    (string) $line['list']['style'],
+                );
             } elseif (isset($line['split']) && is_array($line['split'])) {
                 // Penanda + teks tebal sebagai run terpisah (mirip template baku).
                 [$marker, $rest] = $line['split'];
@@ -99,6 +114,40 @@ final class QuestionImportTest extends TestCase
             null,
             true,
         );
+    }
+
+    /**
+     * Definisi level numbering Word sederhana untuk pengujian daftar otomatis.
+     *
+     * @param  list<string>  $formats  format per level, mis. ['decimal', 'upperLetter']
+     * @return list<array<string, mixed>>
+     */
+    private function numberingLevels(array $formats): array
+    {
+        $levels = [];
+
+        foreach ($formats as $depth => $format) {
+            $levels[] = [
+                'level' => $depth,
+                'format' => $format,
+                'text' => '%'.($depth + 1).'.',
+                'start' => 1,
+                'left' => 360 * ($depth + 1),
+                'hanging' => 360,
+            ];
+        }
+
+        return $levels;
+    }
+
+    /**
+     * Butir daftar otomatis untuk `docxUpload()`.
+     *
+     * @return array{list: array{style: string, depth: int, text: string}}
+     */
+    private function listItem(string $style, string $text, int $depth = 0): array
+    {
+        return ['list' => ['style' => $style, 'depth' => $depth, 'text' => $text]];
     }
 
     /**
@@ -201,7 +250,7 @@ final class QuestionImportTest extends TestCase
 
         $questions = (new WordQuestionParser)->parse($path);
 
-        $this->assertCount(4, $questions);
+        $this->assertCount(6, $questions);
 
         // PG 1 — tanpa gambar, kunci global pertama.
         $this->assertSame(QuestionType::MultipleChoice->value, $questions[0]['type']);
@@ -222,6 +271,20 @@ final class QuestionImportTest extends TestCase
         $this->assertSame([], $questions[2]['options']);
         $this->assertSame(QuestionType::Essay->value, $questions[3]['type']);
         $this->assertSame([], $questions[3]['options']);
+
+        // PG 3 — soal dengan tabel data + opsi berbentuk tabel 2 kolom.
+        $this->assertSame(QuestionType::MultipleChoice->value, $questions[4]['type']);
+        $this->assertSame(['A', 'B', 'C', 'D'], array_keys($questions[4]['options']));
+        $this->assertSame('C', $questions[4]['key']);
+        $this->assertStringContainsString('Perhatikan tabel harga', $questions[4]['text']);
+        $this->assertStringContainsString('Buku', $questions[4]['text']);
+        $this->assertStringContainsString('Pensil', $questions[4]['text']);
+
+        // PG 4 (soal 6) — opsinya memakai daftar huruf otomatis Word.
+        $this->assertSame(QuestionType::MultipleChoice->value, $questions[5]['type']);
+        $this->assertSame(['A', 'B', 'C', 'D'], array_keys($questions[5]['options']));
+        $this->assertSame('Matahari', $questions[5]['options']['D']);
+        $this->assertSame('D', $questions[5]['key']);
 
         @unlink($path);
     }
@@ -297,6 +360,294 @@ final class QuestionImportTest extends TestCase
         // "Kunci: C" di dalam soal menang; baris global "Kunci Jawaban: B"
         // tetap tersedia dan dipasang urut ke soal berikutnya.
         $this->assertSame('B', $questions[1]['key']);
+    }
+
+    // ----------------------------- toleransi format -----------------------------
+
+    public function test_parser_menerima_variasi_penomoran_dan_opsi(): void
+    {
+        $questions = (new WordQuestionParser)->parse(
+            $this->docxUpload([
+                '1.Tanpa spasi setelah titik',
+                'A.Tanpa spasi',
+                'b) Opsi kecil',
+                '(C) Opsi dalam kurung',
+                'D: Opsi titik dua',
+                '2 - Nomor dengan strip',
+                'A. Satu',
+                'B. Dua',
+                'Soal 3) Label soal',
+                'a. Satu',
+                'b. Dua',
+                'No. 4 Tanpa titik setelah nomor',
+                'A. Satu',
+                'B. Dua',
+                '5.',
+                'Teks soal pada baris berikutnya.',
+                'A. Satu',
+                'B. Dua',
+                '6)Tanpa spasi setelah kurung',
+                'A. Satu',
+                'B. Dua',
+            ])->getRealPath(),
+        );
+
+        $this->assertCount(6, $questions);
+
+        $this->assertStringContainsString('Tanpa spasi setelah titik', $questions[0]['text']);
+        $this->assertSame(['A', 'B', 'C', 'D'], array_keys($questions[0]['options']));
+        $this->assertSame('Tanpa spasi', $questions[0]['options']['A']);
+
+        $this->assertStringContainsString('Nomor dengan strip', $questions[1]['text']);
+        $this->assertStringContainsString('Label soal', $questions[2]['text']);
+        $this->assertSame(['A', 'B'], array_keys($questions[2]['options']));
+
+        $this->assertStringContainsString('Tanpa titik setelah nomor', $questions[3]['text']);
+
+        // Penanda nomor di baris sendiri: teks menyusul di baris berikutnya.
+        $this->assertStringContainsString('Teks soal pada baris berikutnya.', $questions[4]['text']);
+        $this->assertSame(['A', 'B'], array_keys($questions[4]['options']));
+
+        $this->assertStringContainsString('Tanpa spasi setelah kurung', $questions[5]['text']);
+    }
+
+    public function test_parser_menerima_kunci_inline_variatif_dan_penanda_opsi(): void
+    {
+        $questions = (new WordQuestionParser)->parse(
+            $this->docxUpload([
+                '1. Soal satu',
+                'A. 88',
+                'B. 96 (kunci)',
+                'C. 104',
+                '2. Soal dua',
+                'A. Satu',
+                'B. Dua *',
+                '3. Soal tiga',
+                'A. Satu',
+                'B. Dua ✓',
+                '4. Soal empat',
+                'A. Satu',
+                'B. Dua',
+                'Kunci: b',
+                '5. Soal lima',
+                'A. Satu',
+                'B. Dua',
+                'Jawaban Benar: (B)',
+                '6. Soal enam (uraian)',
+            ])->getRealPath(),
+        );
+
+        $this->assertCount(6, $questions);
+
+        // Penanda kunci di baris opsi.
+        $this->assertSame('B', $questions[0]['key']);
+        $this->assertSame('96', $questions[0]['options']['B']);
+        $this->assertSame('B', $questions[1]['key']);
+        $this->assertSame('Dua', $questions[1]['options']['B']);
+        $this->assertSame('B', $questions[2]['key']);
+        $this->assertSame('Dua', $questions[2]['options']['B']);
+
+        // Kunci inline huruf kecil dan dalam kurung.
+        $this->assertSame('B', $questions[3]['key']);
+        $this->assertSame('B', $questions[4]['key']);
+
+        $this->assertSame(QuestionType::Essay->value, $questions[5]['type']);
+        $this->assertNull($questions[5]['key']);
+
+        // Penanda "(kunci)" / "*" / "✓" tidak boleh ikut jadi teks opsi.
+        foreach ($questions as $question) {
+            foreach ($question['options'] as $option) {
+                $this->assertStringNotContainsString('(kunci)', $option);
+                $this->assertStringNotContainsString('✓', $option);
+            }
+        }
+    }
+
+    public function test_parser_memeta_kunci_global_bernomor_ke_nomor_soal_asli(): void
+    {
+        $questions = (new WordQuestionParser)->parse(
+            $this->docxUpload([
+                '3. Soal tiga',
+                'A. Satu',
+                'B. Dua',
+                '7. Soal tujuh',
+                'A. Satu',
+                'B. Dua',
+                '10. Soal sepuluh',
+                'A. Satu',
+                'B. Dua',
+                'Kunci Jawaban: 10. B, 3. A',
+            ])->getRealPath(),
+        );
+
+        $this->assertCount(3, $questions);
+
+        // Nomor tidak berurutan, pemetaan tetap memakai nomor asli soal.
+        $this->assertSame('A', $questions[0]['key']);
+        $this->assertNull($questions[1]['key']);
+        $this->assertSame('B', $questions[2]['key']);
+    }
+
+    public function test_parser_menerima_blok_dan_daftar_kunci_global(): void
+    {
+        $block = (new WordQuestionParser)->parse(
+            $this->docxUpload([
+                '1. Soal satu',
+                'A. Satu',
+                'B. Dua',
+                '2. Soal dua',
+                'A. Satu',
+                'B. Dua',
+                'KUNCI JAWABAN',
+                '1. B',
+                '2. A',
+            ])->getRealPath(),
+        );
+
+        $this->assertCount(2, $block);
+        $this->assertSame('B', $block[0]['key']);
+        $this->assertSame('A', $block[1]['key']);
+
+        $flat = (new WordQuestionParser)->parse(
+            $this->docxUpload([
+                '1. Soal satu',
+                'A. Satu',
+                'B. Dua',
+                '2. Soal dua',
+                'A. Satu',
+                'B. Dua',
+                '3. Soal uraian',
+                'Kunci Jawaban: B, A',
+            ])->getRealPath(),
+        );
+
+        $this->assertCount(3, $flat);
+        $this->assertSame('B', $flat[0]['key']);
+        $this->assertSame('A', $flat[1]['key']);
+        $this->assertNull($flat[2]['key']);
+    }
+
+    // ----------------------------- daftar otomatis Word -----------------------------
+
+    public function test_parser_mengenali_soal_dan_opsi_dari_daftar_otomatis_word(): void
+    {
+        $questions = (new WordQuestionParser)->parse(
+            $this->docxUpload([
+                $this->listItem('soalOtomatis', 'Ibu kota Indonesia adalah?'),
+                $this->listItem('opsiOtomatis', 'Jakarta'),
+                $this->listItem('opsiOtomatis', 'Bandung'),
+                $this->listItem('opsiOtomatis', 'Surabaya'),
+                $this->listItem('opsiOtomatis', 'Medan'),
+                $this->listItem('soalOtomatis', 'Hasil dari 2 + 3 adalah?'),
+                $this->listItem('opsiOtomatis', '4'),
+                $this->listItem('opsiOtomatis', '5'),
+                $this->listItem('opsiOtomatis', '6'),
+                $this->listItem('opsiOtomatis', '7'),
+                'Kunci Jawaban: 1. A, 2. B',
+            ], null, [
+                'soalOtomatis' => $this->numberingLevels(['decimal']),
+                'opsiOtomatis' => $this->numberingLevels(['upperLetter']),
+            ])->getRealPath(),
+        );
+
+        $this->assertCount(2, $questions);
+
+        // Daftar angka otomatis = nomor soal; nomor aslinya tetap 1 dan 2
+        // sehingga kunci bernomor cocok.
+        $this->assertSame(['A' => 'Jakarta', 'B' => 'Bandung', 'C' => 'Surabaya', 'D' => 'Medan'], $questions[0]['options']);
+        $this->assertSame('A', $questions[0]['key']);
+
+        // Daftar huruf yang sama dipakai ulang untuk soal kedua: label harus
+        // mulai dari A lagi, bukan lanjut E/F/G/H seperti counter Word.
+        $this->assertSame(['A' => '4', 'B' => '5', 'C' => '6', 'D' => '7'], $questions[1]['options']);
+        $this->assertSame('B', $questions[1]['key']);
+    }
+
+    public function test_parser_mengenali_daftar_otomatis_bertingkat(): void
+    {
+        $questions = (new WordQuestionParser)->parse(
+            $this->docxUpload([
+                $this->listItem('multilevel', 'Soal satu', 0),
+                $this->listItem('multilevel', 'Opsi satu A', 1),
+                $this->listItem('multilevel', 'Opsi satu B', 1),
+                $this->listItem('multilevel', 'Soal dua', 0),
+                $this->listItem('multilevel', 'Opsi dua A', 1),
+                $this->listItem('multilevel', 'Opsi dua B', 1),
+                $this->listItem('multilevel', 'Opsi dua C', 1),
+            ], null, [
+                'multilevel' => $this->numberingLevels(['decimal', 'upperLetter']),
+            ])->getRealPath(),
+        );
+
+        $this->assertCount(2, $questions);
+
+        $this->assertSame(['A' => 'Opsi satu A', 'B' => 'Opsi satu B'], $questions[0]['options']);
+        $this->assertSame(['A' => 'Opsi dua A', 'B' => 'Opsi dua B', 'C' => 'Opsi dua C'], $questions[1]['options']);
+        $this->assertStringContainsString('Soal dua', $questions[1]['text']);
+    }
+
+    public function test_parser_mengenali_opsi_bernomon_dari_daftar_otomatis(): void
+    {
+        $questions = (new WordQuestionParser)->parse(
+            $this->docxUpload([
+                '1. Manakah yang termasuk bilangan prima?',
+                $this->listItem('opsiAngka', '2'),
+                $this->listItem('opsiAngka', '3'),
+                $this->listItem('opsiAngka', '4'),
+                'Kunci Jawaban: B',
+            ], null, [
+                'opsiAngka' => $this->numberingLevels(['decimal']),
+            ])->getRealPath(),
+        );
+
+        $this->assertCount(1, $questions);
+        $this->assertSame(QuestionType::MultipleChoice->value, $questions[0]['type']);
+        $this->assertSame(['A' => '2', 'B' => '3', 'C' => '4'], $questions[0]['options']);
+        $this->assertSame('B', $questions[0]['key']);
+    }
+
+    public function test_parser_tidak_menganggap_daftar_angka_panjang_sebagai_opsi(): void
+    {
+        $lines = ['1. Soal uraian pertama'];
+
+        // Enam butir daftar angka = daftar soal yang dimulai ulang, bukan opsi.
+        foreach (['Soal dua', 'Soal tiga', 'Soal empat', 'Soal lima', 'Soal enam', 'Soal tujuh'] as $text) {
+            $lines[] = $this->listItem('soalPanjang', $text);
+        }
+
+        $questions = (new WordQuestionParser)->parse(
+            $this->docxUpload($lines, null, [
+                'soalPanjang' => $this->numberingLevels(['decimal']),
+            ])->getRealPath(),
+        );
+
+        $this->assertCount(7, $questions);
+
+        foreach ($questions as $question) {
+            $this->assertSame([], $question['options']);
+            $this->assertSame(QuestionType::Essay->value, $question['type']);
+        }
+
+        $this->assertStringContainsString('Soal tujuh', $questions[6]['text']);
+    }
+
+    public function test_parser_membiarkan_daftar_bullet_sebagai_teks_soal(): void
+    {
+        $questions = (new WordQuestionParser)->parse(
+            $this->docxUpload([
+                '1. Sebutkan hal berikut:',
+                $this->listItem('bulletSoal', 'Poin pertama'),
+                $this->listItem('bulletSoal', 'Poin kedua'),
+            ], null, [
+                'bulletSoal' => $this->numberingLevels(['bullet']),
+            ])->getRealPath(),
+        );
+
+        $this->assertCount(1, $questions);
+        $this->assertSame([], $questions[0]['options']);
+        $this->assertSame(QuestionType::Essay->value, $questions[0]['type']);
+        $this->assertStringContainsString('Poin pertama', $questions[0]['text']);
+        $this->assertStringContainsString('Poin kedua', $questions[0]['text']);
     }
 
     // ----------------------------- alur penuh -----------------------------

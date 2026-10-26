@@ -108,6 +108,15 @@ janji di Windows.
   penuh otomatis dilewati tanpa peringatan — keputusan produk: mengizinkan
   ujian berjalan, karena siswa tidak bisa mengubah batasan perangkatnya.
   Watermark, deteksi pindah tab, dan blokir cetak tetap berjalan penuh.
+- **Android Chrome — layar macet landscape setelah fullscreen:** keluar lalu
+  masuk fullscreen sambil memutar perangkat bisa membuat Chrome/Android
+  mempertahankan orientasi landscape (WHATWG Fullscreen #202). `fullscreen.js`
+  melakukan auto-resync (`screen.orientation.unlock()`) setiap masuk/keluar
+  fullscreen. Bila masih macet, tombol **"Putar ke Portrait"** muncul di header
+  saat perangkat landscape; tombol ini meminta fullscreen (syarat `lock()`),
+  memaksa portrait sekali, lalu melepas lock lagi. Kalau perangkat menolak,
+  siswa diarahkan mengaktifkan auto-rotate dan memutar HP secara manual —
+  aplikasi tidak bisa menjamin pemulihan penuh pada semua OEM.
 - **Kamera HP merekam layar komputer lain:** tidak terdeteksi apa pun.
   Ini kewajiban pengawasan fisik — sesuaikan jumlah pengawas dengan
   ruangan.
