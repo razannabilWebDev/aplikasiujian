@@ -559,11 +559,11 @@ class ExamApiTest extends TestCase
         $this->assertContains('throttle:exam-autosave', $middleware, 'Auto-save wajib dibatasi.');
         $this->assertContains('throttle:exam-poll', $middleware, 'Heartbeat wajib dibatasi.');
 
-        // Kontrak: 4 endpoint, semuanya di api/exam
+        // Kontrak: endpoint ruang ujian di api/exam
         $examRoutes = collect($this->app['router']->getRoutes()->getRoutes())
             ->filter(fn ($route) => str_starts_with($route->uri(), 'api/exam'));
 
-        $this->assertCount(4, $examRoutes);
+        $this->assertCount(6, $examRoutes);
     }
 
     // -----------------------------------------------------------------

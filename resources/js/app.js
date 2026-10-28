@@ -9,8 +9,40 @@ import Toast from './toast';
 import './theme';
 import './sidebar';
 import './auth/password-toggle';
+import { installRestoreReload } from './navigation';
+import { installSubmitGuards, resetBusyState } from './loading';
 
 window.Toast = Toast;
+
+/*
+ * Halaman yang dikembalikan dari back/forward cache harus request ulang
+ * ke server. Tanpa ini, tombol Back/Forward bisa menampilkan data basi
+ * (daftar ujian, laporan, dashboard) dan di ruang ujian malah
+ * menghidupkan timer yang sudah di-`stop()` oleh `pagehide`.
+ *
+ * Dipasang di top-level, bukan DOMContentLoaded: listener harus sudah
+ * ada sebelum `pageshow` pertama pada restore bfcache.
+ */
+installRestoreReload();
+
+/*
+ * Loading state untuk POST native (DESIGN_SYSTEM.md § 30).
+ *
+ * Dipasang di top-level supaya listener `submit` sudah ada sebelum
+ * pengguna bisa menekan tombol pertama, dan supaya tidak bergantung
+ * pada halaman tertentu memuat modulnya sendiri.
+ */
+installSubmitGuards();
+
+/*
+ * Back/Forward cache bisa mengembalikan tombol yang masih `disabled`
+ * dari dokumen sebelumnya. `installRestoreReload()` di atas memang
+ * memuat ulang halaman, tetapi reset ini tetap dipasang sebagai jaring
+ * pengaman untuk peramban yang tidak memicu reload.
+ */
+window.addEventListener('pageshow', () => {
+    resetBusyState(document);
+});
 
 /**
  * Terjemahkan flash message dari server (Laravel session) menjadi toast.

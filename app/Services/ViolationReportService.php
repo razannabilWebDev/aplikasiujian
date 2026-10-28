@@ -77,7 +77,10 @@ class ViolationReportService
             ])
             ->withCount([
                 'violations as violations_logged',
-                'violations as violations_counted' => fn (Builder $query): Builder => $query->whereIn('violation_type', ViolationType::countedValues()),
+                'violations as violations_counted' => fn (Builder $query): Builder => $query->where(function (Builder $q): void {
+                    $q->where('counted', true)
+                        ->orWhere(fn (Builder $q2) => $q2->whereNull('counted')->whereIn('violation_type', ViolationType::countedValues()));
+                }),
             ])
             ->orderByDesc('id')
             ->get();

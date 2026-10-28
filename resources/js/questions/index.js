@@ -128,6 +128,34 @@ function toggleSubject(toggle) {
 }
 
 /**
+ * Placeholder sementara saat form inline dimuat.
+ *
+ * Ruangnya sengaja dipesan (bukan halaman kosong) supaya tinggi daftar
+ * tidak melompat saat markup server tiba, dan tombol "Ubah" tidak
+ * terlihat tidak merespons sama sekali.
+ *
+ * @param {HTMLElement|null} slot
+ */
+function showInlineLoading(slot) {
+    if (!slot) {
+        return;
+    }
+
+    const wrapper = document.createElement('p');
+    wrapper.className = 'inline-loading';
+    wrapper.setAttribute('role', 'status');
+
+    const spinner = document.createElement('span');
+    spinner.className = 'spinner';
+    spinner.setAttribute('aria-hidden', 'true');
+
+    wrapper.append(spinner, document.createTextNode('Memuat form…'));
+
+    slot.replaceChildren(wrapper);
+    slot.hidden = false;
+}
+
+/**
  * @param {HTMLAnchorElement} link Tautan "Ubah" pada ringkasan soal.
  */
 async function openInlineForm(link) {
@@ -157,6 +185,9 @@ async function openInlineForm(link) {
 
     link.dataset.loading = '1';
     link.setAttribute('aria-busy', 'true');
+    link.classList.add('is-loading');
+
+    showInlineLoading(slot);
 
     try {
         const response = await fetch(link.dataset.inlineEdit, {
@@ -182,10 +213,15 @@ async function openInlineForm(link) {
         link.setAttribute('aria-expanded', 'true');
         form?.scrollIntoView({ block: 'nearest' });
     } catch {
+        // Jangan tinggalkan placeholder "Memuat form…" yang berbohong:
+        // kalau gagal, area dikosongkan lagi dan toast yang menjelaskan.
+        slot.replaceChildren();
+        slot.hidden = true;
         window.Toast?.danger('Gagal memuat form soal. Periksa koneksi lalu coba lagi.');
     } finally {
         delete link.dataset.loading;
         link.removeAttribute('aria-busy');
+        link.classList.remove('is-loading');
     }
 }
 

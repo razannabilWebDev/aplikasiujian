@@ -7,6 +7,7 @@ use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Exam\EntryController as ExamEntryController;
+use App\Http\Controllers\Exam\LockController as ExamLockController;
 use App\Http\Controllers\Exam\RoomController as ExamRoomController;
 use App\Http\Controllers\Exam\SessionController as ExamSessionController;
 use App\Http\Controllers\ExamController;
@@ -174,6 +175,30 @@ Route::middleware('auth')->group(function (): void {
                 Route::post('session/{session}/submit', [ExamSessionController::class, 'submit'])
                     ->middleware('throttle:exam-autosave')
                     ->name('exam.submit');
+
+                /*
+                 * Peristiwa keluar layar penuh / halaman tidak terlihat.
+                 * Endpoint ini yang MEMUTUSKAN kunci, bukan `violation`:
+                 * pelanggaran biasa (klik kanan, pindah tab) tetap hanya
+                 * audit dan tidak pernah mengunci sesi.
+                 */
+                Route::post('session/{session}/exit', [ExamSessionController::class, 'exit'])
+                    ->middleware('throttle:exam-lock-release')
+                    ->name('exam.exit');
+            });
+
+        /*
+         * Update durasi peristiwa visibility TIDAK memakai `exam.active`:
+         * request ini dikirim setelah sesi mungkin sudah terkunci (423),
+         * dan tujuannya justru melengkapi audit, bukan menjawab soal.
+         * Kepemilikan sesi tetap diperiksa di controller.
+         */
+        Route::middleware('role:siswa')
+            ->prefix('api/exam')
+            ->group(function (): void {
+                Route::patch('session/{session}/exit/{violation}', [ExamSessionController::class, 'exitDuration'])
+                    ->middleware('throttle:exam-lock-release')
+                    ->name('exam.exit.duration');
             });
 
         /*
@@ -194,6 +219,23 @@ Route::middleware('auth')->group(function (): void {
             ->group(function (): void {
                 Route::get('{session}', [ExamRoomController::class, 'show'])
                     ->name('exam.room');
+            });
+
+        /*
+         * Halaman kunci SENGAJA di luar `exam.active`: middleware itu
+         * justru akan memantulkan sesi terkunci kembali ke halaman ini.
+         * Kepemilikan sesi tetap diperiksa di controller.
+         */
+        Route::middleware('role:siswa')
+            ->prefix('exam/session')
+            ->group(function (): void {
+                Route::get('{session}/locked', [ExamLockController::class, 'show'])
+                    ->name('exam.locked');
+                Route::post('{session}/locked/unlock', [ExamLockController::class, 'unlock'])
+                    ->middleware('throttle:exam-unlock')
+                    ->name('exam.unlock');
+                Route::get('{session}/locked/status', [ExamLockController::class, 'status'])
+                    ->name('exam.lock-status');
             });
 
         /*
@@ -340,6 +382,18 @@ Route::middleware('auth')->group(function (): void {
             // hanya punya satu segmen setelah `sessions`.
             Route::post('reports/sessions/{session}/answers/{answer}/grade', [ReportController::class, 'updateEssay'])
                 ->name('reports.answer.grade');
+
+            /*
+             * Pengendalian sesi terkunci (hanya guru pemilik ujian).
+             * Policy `manageLock` diperiksa di controller, bukan hanya
+             * role, karena admin pun tidak boleh ikut campur.
+             */
+            Route::post('reports/sessions/{session}/release-token', [ReportController::class, 'issueReleaseToken'])
+                ->middleware('throttle:exam-unlock')
+                ->name('reports.sessions.release-token');
+            Route::post('reports/sessions/{session}/reject-lock', [ReportController::class, 'rejectLock'])
+                ->middleware('throttle:exam-unlock')
+                ->name('reports.sessions.reject-lock');
             Route::get('reports/{exam}/export', [ReportController::class, 'export'])
                 ->name('reports.export');
             Route::get('reports/{exam}', [ReportController::class, 'show'])

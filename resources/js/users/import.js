@@ -23,6 +23,8 @@
  * peningkatan bertahap, bukan penggantian.
  */
 
+import { beginBusy } from '../loading';
+
 (function () {
     'use strict';
 
@@ -234,10 +236,25 @@
         return parts.join(',');
     }
 
-    form.addEventListener('submit', function () {
+    form.addEventListener('submit', function (event) {
         if (compact) {
             compact.value = serializeRanges();
         }
+
+        /*
+         * Label dinamis dari jumlah baris terpilih. Angka ini satu-satunya
+         * umpan balik yang berguna saat admin menunggu: penyimpanan
+         * menjalankan bcrypt per baris, jadi 200 baris bisa terasa lama.
+         * Form ini juga membawa `data-loading-label` sebagai jaring
+         * pengaman kalau modul ini gagal dimuat.
+         */
+        const submit = event.submitter ?? form.querySelector('[data-import-submit]');
+        const count = selection.size;
+
+        beginBusy(
+            submit,
+            count > 0 ? `Menyimpan ${count} baris…` : 'Menyimpan baris terpilih…',
+        );
     });
 
     fromStorage();

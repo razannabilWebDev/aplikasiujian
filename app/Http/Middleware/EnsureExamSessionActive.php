@@ -51,12 +51,32 @@ class EnsureExamSessionActive
             return $this->deny($request, 403, 'Sesi ujian ini bukan milik Anda.');
         }
 
-        // 2. Sesi sudah final (submitted / auto_submitted / expired).
+        // 2. Sesi terkunci menunggu token guru.
+        if ($session->status->isLocked()) {
+            $this->sessions->finalizeIfExpiredLocked($session);
+
+            if ($session->fresh()?->status->isFinished()) {
+                return $this->deny($request, 409, 'Waktu ujian Anda sudah habis saat sesi terkunci.');
+            }
+
+            if ($request->is('api/*') || $request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Sesi dihentikan karena pelanggaran aturan layar penuh. Hubungi pengawas untuk meminta token.',
+                    'locked' => true,
+                    'redirect' => route('exam.locked', $session),
+                ], 423);
+            }
+
+            return redirect()->route('exam.locked', $session)->with('error', 'Sesi dihentikan karena pelanggaran aturan layar penuh.');
+        }
+
+        // 3. Sesi sudah final (submitted / auto_submitted / expired / terminated).
         if ($session->status->isFinished()) {
             return $this->deny($request, 409, 'Ujian ini sudah selesai.');
         }
 
-        // 3. Deadline. Kalau sudah lewat, sesi ditutup paksa di sini --
+        // 4. Deadline. Kalau sudah lewat, sesi ditutup paksa di sini --
         //    bukan menunggu siswa menekan tombol apa pun.
         if ($session->isExpired()) {
             $this->sessions->submit($session, SessionStatus::AutoSubmitted);

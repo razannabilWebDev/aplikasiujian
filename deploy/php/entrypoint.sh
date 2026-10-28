@@ -4,10 +4,11 @@
 #
 # Urutan:
 #   1. chown storage bootstrap/cache (volume baru milik root)
-#   2. APP_KEY fallback bila kosong (warning: hanya bertahan di container)
-#   3. [php-fpm saja] tunggu DB -> migrate --force (TANPA seed) -> storage:link
-#   4. [php-fpm saja] optimasi produksi (config/route/view cache)
-#   5. exec perintah (php-fpm atau schedule:work)
+#   2. guard produksi: APP_KEY wajib ada, APP_DEBUG wajib false
+#   3. APP_KEY fallback bila kosong (HANYA non-produksi; key hilang saat recreate)
+#   4. [php-fpm saja] tunggu DB -> migrate --force (TANPA seed) -> storage:link
+#   5. [php-fpm saja] optimasi produksi (config/route/view cache)
+#   6. exec perintah (php-fpm atau schedule:work)
 #
 # Migrate dipisah dari seed: seed admin dijalankan MANUAL satu kali di VPS
 # (docker compose run --rm app php artisan db:seed --force). Kebijakan repo:
@@ -17,11 +18,42 @@ set -eu
 
 cd /var/www/html
 
+APP_ENV_VALUE="${APP_ENV:-production}"
+
 echo "[entrypoint] chown storage & bootstrap/cache ..."
 chown -R www-data:www-data storage bootstrap/cache 2>/dev/null || true
 
-# --- 2. APP_KEY ---
-if [ -z "${APP_KEY:-}" ]; then
+# --- 2. Guard produksi ---
+# Di produksi, jangan pernah MELAYANI dengan APP_KEY kosong atau APP_DEBUG=true.
+# Guard hanya untuk proses layanan (php-fpm/scheduler); perintah satu kali
+# seperti `php artisan key:generate --show` harus tetap bisa jalan sebelum
+# APP_KEY diisi.
+SERVICE_MODE=0
+if [ "${1:-php-fpm}" = "php-fpm" ]; then
+    SERVICE_MODE=1
+elif [ "${1:-}" = "php" ] && [ "${2:-}" = "artisan" ] && [ "${3:-}" = "schedule:work" ]; then
+    SERVICE_MODE=1
+fi
+
+if [ "$APP_ENV_VALUE" = "production" ] && [ "$SERVICE_MODE" = "1" ]; then
+    if [ -z "${APP_KEY:-}" ]; then
+        echo "[entrypoint][FATAL] APP_KEY kosong di produksi." >&2
+        echo "  Tetapkan APP_KEY permanen di .env VPS (lihat deploy/README.md)." >&2
+        echo "  Entrypoint berhenti supaya sesi tidak memakai key sementara." >&2
+        exit 1
+    fi
+
+    case "$(printf '%s' "${APP_DEBUG:-false}" | tr '[:upper:]' '[:lower:]')" in
+        1|true|yes|on)
+            echo "[entrypoint][FATAL] APP_DEBUG=true di produksi." >&2
+            echo "  Set APP_DEBUG=false di .env VPS lalu jalankan ulang." >&2
+            exit 1
+            ;;
+    esac
+fi
+
+# --- 3. APP_KEY fallback (HANYA non-produksi) ---
+if [ "$APP_ENV_VALUE" != "production" ] && [ -z "${APP_KEY:-}" ]; then
     [ -f .env ] || cp .env.example .env
     if ! grep -q '^APP_KEY=base64:' .env; then
         php artisan key:generate --force --ansi
@@ -32,7 +64,7 @@ if [ -z "${APP_KEY:-}" ]; then
     fi
 fi
 
-# --- 3 & 4: hanya untuk service app (php-fpm), bukan scheduler ---
+# --- 4 & 5: hanya untuk service app (php-fpm), bukan scheduler ---
 if [ "${1:-php-fpm}" = "php-fpm" ]; then
     # Regenerasi manifest paket: vendor image adalah --no-dev, sedangkan
     # bootstrap/cache/packages.php bawaan repo berasal dari vendor dev lokal.
@@ -54,7 +86,7 @@ if [ "${1:-php-fpm}" = "php-fpm" ]; then
     rm -f public/storage
     php artisan storage:link
 
-    if [ "${APP_ENV:-production}" = "production" ]; then
+    if [ "$APP_ENV_VALUE" = "production" ]; then
         echo "[entrypoint] optimasi produksi (optimize) ..."
         php artisan optimize --ansi
     fi

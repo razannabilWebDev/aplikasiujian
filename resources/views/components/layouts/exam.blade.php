@@ -22,7 +22,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ isset($title) ? $title.' · '.config('app.name') : config('app.name') }}</title>
 
-    {{-- Room ujian tidak boleh di-cache/disimpan halaman sebelumnya --}}
+    @include('partials.head-icons')
+
+    {{--
+      Petunjuk cache untuk peramban lama. Bukan penjaga utama: Chrome
+      tetap memakai bfcache untuk respons `no-store`, jadi halaman lama
+      bisa dihidupkan lagi lewat Back tanpa request. Pemaksa reload-nya
+      ada di `resources/js/navigation.js` (`pageshow` + `persisted`).
+    --}}
     <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">
 
     {{--

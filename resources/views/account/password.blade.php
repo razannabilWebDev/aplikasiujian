@@ -88,7 +88,7 @@
                   Batal yang membawa pengguna ke beranda perannya.
                 --}}
                 <div class="mt-6 flex flex-wrap gap-3">
-                    <x-button type="submit">Simpan Kata Sandi Baru</x-button>
+                    <x-button type="submit" data-loading-label="Menyimpan…">Simpan Kata Sandi Baru</x-button>
 
                     @unless ($forced)
                         <x-button variant="secondary" href="{{ $cancelUrl }}">Batal</x-button>

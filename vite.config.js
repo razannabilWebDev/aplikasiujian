@@ -13,6 +13,7 @@ export default defineConfig({
                 'resources/css/app.css',
                 'resources/js/app.js',
                 'resources/js/exam/room.js',
+                'resources/js/exam/locked.js',
                 'resources/js/questions/form.js',
                 'resources/js/questions/index.js',
                 'resources/js/questions/import.js',

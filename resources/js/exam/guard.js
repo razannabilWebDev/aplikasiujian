@@ -478,6 +478,19 @@ export function installGuard({ config = null } = {}) {
 
     return {
         /**
+         * Kirim SEKARANG seluruh antrean pelanggaran yang masih tertunda.
+         *
+         * Dipakai `room.js` sebelum reload yang disengaja (tombol Back).
+         * Reload membuang dokumen, dan tanpa ini entri yang belum
+         * melewati jeda throttle akan hilang dari laporan pengawas.
+         * `flush()` memakai `keepalive`, jadi request tetap jalan walau
+         * halaman sedang dibongkar.
+         */
+        flushNow() {
+            flush();
+        },
+
+        /**
          * Catat satu pelanggaran lewat throttle global yang sama,
          * tanpa toast. Dipakai `fullscreen.js` saat peramban menolak
          * memaksa kembali ke layar penuh: jejaknya harus masuk, tapi

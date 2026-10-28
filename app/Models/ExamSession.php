@@ -19,6 +19,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'start_time',
     'deadline',
     'submit_time',
+    'locked_at',
+    'release_count',
+    'lock_sequence',
     'last_heartbeat_at',
     'status',
     'score',
@@ -59,6 +62,9 @@ class ExamSession extends Model
             'start_time' => 'datetime',
             'deadline' => 'datetime',
             'submit_time' => 'datetime',
+            'locked_at' => 'datetime',
+            'release_count' => 'integer',
+            'lock_sequence' => 'integer',
             'last_heartbeat_at' => 'datetime',
             'score' => 'decimal:2',
             'max_score' => 'decimal:2',
@@ -129,6 +135,22 @@ class ExamSession extends Model
     {
         // FK bukan konvensi `exam_session_id` karena tabelnya `violations`
         return $this->hasMany(Violation::class, 'session_id');
+    }
+
+    /**
+     * Token pelepasan yang dikeluarkan untuk sesi ini.
+     */
+    public function releaseTokens(): HasMany
+    {
+        return $this->hasMany(ExamReleaseToken::class, 'session_id');
+    }
+
+    /**
+     * Apakah sesi ini terkunci karena pelanggaran.
+     */
+    public function isLocked(): bool
+    {
+        return $this->status->isLocked();
     }
 
     /**

@@ -17,6 +17,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ isset($title) ? $title.' · '.config('app.name') : config('app.name') }}</title>
 
+    @include('partials.head-icons')
+
     {{--
       Form auth memakai @csrf, jadi meta ini belum wajib di layout ini --
       tapi ditambahkan di ketiga layout agar halaman mana pun yang nanti

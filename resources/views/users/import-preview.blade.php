@@ -113,7 +113,8 @@
 
     <form method="POST" action="{{ route('users.import.store') }}" class="mt-6" data-import-store
           data-import-token="{{ $token }}"
-          data-import-valid-lines='{{ json_encode($validLines) }}'>
+          data-import-valid-lines='{{ json_encode($validLines) }}'
+          data-loading-label="Menyimpan baris terpilih…">
         @csrf
 
         {{-- Pilihan lintas halaman dalam SATU variabel POST (rentang). Diisi
@@ -256,7 +257,8 @@
                 </div>
 
                 <div class="flex flex-wrap items-center gap-3">
-                    <x-button type="submit" :disabled="$validRows === []" data-import-submit>
+                    <x-button type="submit" :disabled="$validRows === []" data-import-submit
+                              data-loading-label="Menyimpan baris terpilih…">
                         <x-icon name="success" /> Simpan Baris Terpilih
                     </x-button>
                     <x-button :href="route('users.import')" variant="ghost">Unggah Ulang</x-button>
@@ -266,6 +268,11 @@
             <p class="mt-4 text-caption text-secondary" data-import-count>
                 <span data-import-selected>0</span> dari
                 <span data-import-total>{{ count($validLines) }}</span> baris valid akan disimpan.
+            </p>
+
+            <p class="mt-2 text-caption text-secondary">
+                Setiap baris menyiapkan akun dan kata sandi awal. Jangan tutup
+                halaman ini sampai daftar pengguna muncul.
             </p>
         </x-card>
     </form>

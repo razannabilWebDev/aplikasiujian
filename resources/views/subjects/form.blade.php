@@ -81,7 +81,7 @@
         @endif
 
         <div class="mt-6 flex flex-wrap gap-3">
-            <x-button type="submit">{{ $editing ? 'Simpan Perubahan' : 'Simpan Mata Pelajaran' }}</x-button>
+            <x-button type="submit" data-loading-label="Menyimpan…">{{ $editing ? 'Simpan Perubahan' : 'Simpan Mata Pelajaran' }}</x-button>
             <x-button :href="route('subjects.index')" variant="secondary">Batal</x-button>
         </div>
     </form>

@@ -26,6 +26,10 @@ use PhpOffice\PhpWord\Element\Title;
 use PhpOffice\PhpWord\IOFactory;
 use PhpOffice\PhpWord\PhpWord;
 use PhpOffice\PhpWord\Settings;
+use PhpOffice\PhpWord\Style;
+use PhpOffice\PhpWord\Style\ListItem as ListItemStyle;
+use PhpOffice\PhpWord\Style\Numbering;
+use PhpOffice\PhpWord\Style\NumberingLevel;
 use RuntimeException;
 use ZipArchive;
 
@@ -35,8 +39,10 @@ use ZipArchive;
  *
  * Alur:
  *   1. Baca dokumen via PhpWord menjadi blok paragraf (teks + gambar).
- *   2. Deteksi penomoran soal (`1. `) dan opsi (`A. `, `B. `) memakai regex.
- *   3. Petik baris "Kunci Jawaban: ..." (global maupun di dalam satu soal).
+ *   2. Deteksi penomoran soal dan opsi memakai regex yang toleran terhadap
+ *      variasi penulisan umum (lihat `matchQuestionStart()`/`matchOptionStart()`).
+ *   3. Petik baris "Kunci Jawaban: ..." (inline, global urut, global bernomor,
+ *      blok `KUNCI JAWABAN`, atau penanda di baris opsi).
  *   4. Sanitasi SELURUH teks hasil ekstraksi lewat `HtmlSanitizer::sanitize()`
  *      (tasklist 9.2) — strip_tags dengan whitelist ketat, atribut dibuang.
  *      Reader PhpWord meng-escape teks (`htmlspecialchars`); parser
@@ -45,9 +51,9 @@ use ZipArchive;
  *   5. Gambar bawaan Word disalin ke `storage/app/public/questions` dan
  *      dipakai sebagai `image_path` butir soal (kolom pertama yang muncul).
  *
- * Batas sengaja di-disain sekecil mungkin: format yang dijamin adalah
- * template baku (dapat diunduh dari halaman import). Tabel opsi 2 kolom
- * (huruf | teks) ikut didukung.
+ * Template baku (dapat diunduh dari halaman import) hanyalah contoh; parser
+ * menerima variasi nomor/opsi/kunci yang lazim. Tabel data ikut menjadi teks
+ * soal, sedangkan tabel opsi 2 kolom (huruf | teks) dikenali sebagai opsi.
  */
 final class WordQuestionParser
 {
@@ -55,6 +61,17 @@ final class WordQuestionParser
      * Belokan pengaman: satu dokumen maksimal 100 butir soal.
      */
     public const MAX_QUESTIONS = 100;
+
+    /**
+     * Baris berlabel kunci: "Kunci Jawaban: B", "Jawaban: (B)",
+     * "Answer: B". Grup pertama adalah isi setelah label.
+     */
+    private const ANSWER_KEY_LABEL_PATTERN = '/^(?:kunci(?:\s*jawaban(?:nya)?)?|jawaban(?:\s*benar)?|answer(?:\s*key)?|answers?)\s*[:.\-)]?\s*(.+)$/iu';
+
+    /**
+     * Penanda kunci yang menempel di akhir baris opsi: "(kunci)", "*", "✓".
+     */
+    private const OPTION_KEY_MARKER_PATTERN = '/\s*(?:\(\s*(?:kunci(?:\s*jawaban)?|jawaban(?:\s*benar)?)\s*\)|\[\s*(?:kunci(?:\s*jawaban)?|jawaban(?:\s*benar)?)\s*\]|[✓✔√*])\s*[.)]?\s*$/iu';
 
     /**
      * Parse dokumen docx menjadi butir-butir soal siap pratinjau.
@@ -74,15 +91,17 @@ final class WordQuestionParser
         $blocks = $this->extractBlocks($document);
 
         // 1) Baris kunci jawaban global ("Kunci Jawaban: B, C, ...") dipetik
-        //    dan dilepas dari alur paragraf — dipasang urut per soal sebagai
-        //    saran kunci bila soal itu tidak punya kunci sendiri.
-        [$keptBlocks, $globalKeys] = $this->collectGlobalAnswerKeys($blocks);
+        //    dan dilepas dari alur paragraf. Kunci bernomor dipasangkan ke
+        //    nomor soal aslinya; daftar huruf dipasang urut ke soal yang
+        //    belum punya kunci sendiri.
+        [$keptBlocks, $globalKeys, $keysByNumber] = $this->collectGlobalAnswerKeys($blocks);
 
         // 2) Segmentasi blok menjadi butir soal.
         $raw = $this->segment($keptBlocks);
 
-        // 3) Rampungkan: nomor urut, kunci, tipe, sanitasi, gambar.
+        // Rampungkan: nomor urut, kunci, tipe, sanitasi, gambar.
         $questions = [];
+        $nextGlobalKey = 0;
 
         foreach ($raw as $index => $question) {
             $options = $this->finalizeOptions($question['options']);
@@ -92,8 +111,21 @@ final class WordQuestionParser
                 ? QuestionType::MultipleChoice->value
                 : QuestionType::Essay->value;
 
-            // Kunci: baris di dalam soal menang; global jadi cadangan urut.
-            $keyLetter = $question['key'] ?? $globalKeys[$index] ?? null;
+            /*
+             * Urutan prioritas kunci:
+             *   1. Kunci di dalam blok soal ("Kunci Jawaban: B").
+             *   2. Kunci global bernomor ("1. B, 2. C") → nomor soal asli.
+             *   3. Daftar kunci urut ("B, C, D") → soal yang belum punya
+             *      kunci, berurutan. Kunci inline tidak menggeser daftar.
+             */
+            $keyLetter = $question['key']
+                ?? ($keysByNumber[$question['source_number']] ?? null);
+
+            if ($keyLetter === null && isset($globalKeys[$nextGlobalKey])) {
+                $keyLetter = $globalKeys[$nextGlobalKey];
+                $nextGlobalKey++;
+            }
+
             $correctAnswer = $isMultipleChoice && $keyLetter !== null
                 && isset($options[$keyLetter])
                 ? $keyLetter
@@ -142,13 +174,14 @@ final class WordQuestionParser
         $section = $phpWord->addSection();
 
         $section->addTitle('TEMPLATE SOAL — Ujian Digital Aman');
-        $section->addText('Tulis butir soal dengan format berikut:');
-        $section->addText('- Nomor soal: awali dengan angka lalu titik, misal "1. Teks soal".');
-        $section->addText('- Opsi pilihan ganda: awali dengan huruf lalu titik, misal "A. opsi pertama" (huruf A–E). Soal tanpa opsi otomatis menjadi Uraian.');
-        $section->addText('- Kunci jawaban: tulis di dalam blok soalnya, misal "Kunci Jawaban: B", atau sekaligus di akhir dokumen urut sesuai nomor soal, misal "Kunci Jawaban: B, C".');
-        $section->addText('- Soal bergambar: sisipkan gambar di dalam blok soal (di bawah teks soal, di antara opsi, atau di dalam tabel). Gambar pertama tiap soal yang disimpan; gambar berikutnya diabaikan.');
-        $section->addText('- Batas unggah: maksimal 100 soal per berkas, berkas maksimal 5 MB (.docx).');
-        $section->addText('- Satu soal = satu paragraf nomor diikuti opsi-opsinya. Di antara soal boleh diberi baris kosong.');
+        $section->addText('Template ini hanya CONTOH. Sistem juga menerima variasi penulisan yang umum, jadi Anda tidak wajib menyalin formatnya persis.');
+        $section->addText('- Nomor soal: "1. Teks", "1) Teks", "1.Teks", "Soal 1.", "No. 1", atau "1 - Teks". Nomor tidak harus berurutan. Penanda nomor boleh berdiri sendiri di satu baris, teks soal menyusul di baris berikutnya.');
+        $section->addText('- Opsi pilihan ganda: "A. teks", "A) teks", "(A) teks", "a. teks", atau tabel 2 kolom (huruf | teks). Huruf A–E. Soal tanpa opsi otomatis menjadi Uraian.');
+        $section->addText('- Kunci jawaban: di dalam blok soal ("Kunci Jawaban: B"), di baris opsi ("B. 96 (kunci)", tanda "*", atau "✓"), atau daftar di akhir dokumen ("Kunci Jawaban: 1. B, 2. C, 5. C" / "Kunci Jawaban: B, C").');
+        $section->addText('- Tabel: soal boleh memuat tabel data; isi tabel ikut tersimpan sebagai bagian teks soal. Tabel opsi 2 kolom (huruf | teks) juga dikenali.');
+        $section->addText('- Daftar otomatis Word: nomor soal "1., 2., 3." dan opsi "A., B., C." hasil Format > Numbering juga dikenali tanpa perlu diketik ulang.');
+        $section->addText('- Soal bergambar: sisipkan gambar di dalam blok soal (di bawah teks soal, di antara opsi, atau di dalam tabel). Gambar pertama tiap soal yang disimpan.');
+        $section->addText('- Batas unggah: maksimal 100 soal per berkas, berkas maksimal 5 MB (.docx). Satu soal = satu nomor diikuti opsi-opsinya.');
         $section->addTextBreak();
 
         // Penanda "1." dipisah dari teks soal agar parser bersih memotongnya
@@ -184,7 +217,61 @@ final class WordQuestionParser
         $essayRun->addText('Sebutkan tiga contoh perubahan wujud benda beserta contoh kegiatannya.', ['bold' => true]);
         $section->addTextBreak();
 
-        $section->addText('Kunci Jawaban: B, C');
+        /*
+         * Contoh PG dengan tabel: tabel data ikut menjadi bagian teks soal
+         * (diratakan per baris oleh parser), lalu opsinya disajikan sebagai
+         * tabel 2 kolom "huruf | teks" — bentuk yang juga dikenali parser.
+         */
+        $tableRun = $section->addTextRun();
+        $tableRun->addText('5. ');
+        $tableRun->addText('Perhatikan tabel harga alat tulis berikut! Berapa total harga 2 buku dan 2 pensil?', ['bold' => true]);
+
+        $dataTable = $section->addTable(['borderSize' => 6, 'borderColor' => '999999']);
+        $dataTable->addRow();
+        foreach (['No', 'Barang', 'Harga (Rp)'] as $heading) {
+            $dataTable->addCell(1200, ['bgColor' => 'E5E7EB'])->addText($heading, ['bold' => true]);
+        }
+        foreach ([[1, 'Buku', '2.500'], [2, 'Pensil', '1.000'], [3, 'Penghapus', '1.500']] as $row) {
+            $dataTable->addRow();
+            $dataTable->addCell(1200)->addText((string) $row[0]);
+            $dataTable->addCell(2400)->addText((string) $row[1]);
+            $dataTable->addCell(1600)->addText((string) $row[2]);
+        }
+
+        $section->addTextBreak();
+
+        $optionTable = $section->addTable(['borderSize' => 6, 'borderColor' => 'CCCCCC']);
+        foreach (['A' => 'Rp6.000', 'B' => 'Rp6.500', 'C' => 'Rp7.000', 'D' => 'Rp7.500'] as $label => $text) {
+            $optionTable->addRow();
+            $optionTable->addCell(600)->addText($label, ['bold' => true]);
+            $optionTable->addCell(4000)->addText($text);
+        }
+        $section->addTextBreak();
+
+        /*
+         * Contoh PG dengan opsi berdaftar otomatis Word (Format > Numbering
+         * huruf). Penanda "A." tidak pernah masuk teks paragraf — parser
+         * membacanya dari metadata daftar, jadi guru tidak perlu mengetik
+         * huruf opsi secara manual.
+         */
+        Style::addNumberingStyle('cbtTemplateOptionList', [
+            'type' => 'multilevel',
+            'levels' => [
+                ['level' => 0, 'format' => 'upperLetter', 'text' => '%1.', 'start' => 1, 'left' => 360, 'hanging' => 360],
+            ],
+        ]);
+
+        $listRun = $section->addTextRun();
+        $listRun->addText('6. ');
+        $listRun->addText('Manakah yang termasuk sumber energi terbarukan?', ['bold' => true]);
+
+        foreach (['Batu bara', 'Minyak bumi', 'Gas alam', 'Matahari'] as $option) {
+            $section->addListItem($option, 0, null, 'cbtTemplateOptionList');
+        }
+
+        $section->addTextBreak();
+
+        $section->addText('Kunci Jawaban: 1. B, 2. C, 5. C, 6. D');
 
         return $phpWord;
     }
@@ -472,6 +559,37 @@ final class WordQuestionParser
                 continue;
             }
 
+            /*
+             * Butir daftar otomatis Word ("1." / "a."). Nomor/hurufnya TIDAK
+             * ada di teks paragraf — hanya tersimpan sebagai metadata
+             * `w:numPr`. Metadata itu disimpan bersama blok agar `segment()`
+             * bisa mengenali daftar otomatis sebagai nomor soal atau opsi.
+             */
+            if ($element instanceof ListItem) {
+                $textObject = $element->getTextObject();
+                $text = $textObject instanceof WordText
+                    ? $this->textWithStyle($textObject)
+                    : '';
+
+                $block = [
+                    'html' => $text,
+                    'plain' => trim($text),
+                    'images' => [],
+                ];
+                $block['list'] = $this->listMetadata($element);
+                $blocks[] = $block;
+
+                continue;
+            }
+
+            if ($element instanceof ListItemRun) {
+                $block = $this->flattenContainer($element);
+                $block['list'] = $this->listMetadata($element);
+                $blocks[] = $block;
+
+                continue;
+            }
+
             if ($element instanceof AbstractContainer
                 && ! $element instanceof Footnote
                 && ! $element instanceof Endnote
@@ -484,8 +602,6 @@ final class WordQuestionParser
                 } elseif (
                     $element instanceof TextRun
                     || $element instanceof Paragraph
-                    || $element instanceof ListItem
-                    || $element instanceof ListItemRun
                 ) {
                     $blocks[] = $this->flattenContainer($element);
                 } else {
@@ -564,6 +680,49 @@ final class WordQuestionParser
     }
 
     /**
+     * Metadata daftar otomatis Word untuk satu butir.
+     *
+     * Word menyimpan nomor/huruf daftar di `numbering.xml`, bukan di teks
+     * paragraf. PhpWord mengeksposnya lewat `ListItemRun::getStyle()` →
+     * `getNumStyle()` (nama style `PHPWordList{n}`) dan `getDepth()`.
+     * Format level (`decimal`, `upperLetter`, …) diambil dari registry style
+     * global yang didaftarkan reader saat `IOFactory::load()`.
+     *
+     * `getNumId()` sengaja tidak dipakai: nilainya indeks internal yang tidak
+     * stabil, sedangkan `numStyle` adalah identitas instance daftar.
+     *
+     * @return array{style: string|null, depth: int, format: string|null, start: int}
+     */
+    private function listMetadata(ListItem|ListItemRun $element): array
+    {
+        $style = $element->getStyle();
+        $styleName = $style instanceof ListItemStyle ? $style->getNumStyle() : null;
+        $depth = max(0, (int) $element->getDepth());
+
+        $format = null;
+        $start = 1;
+
+        if (is_string($styleName) && $styleName !== '') {
+            $numbering = Style::getStyle($styleName);
+            $level = $numbering instanceof Numbering
+                ? ($numbering->getLevels()[$depth] ?? $numbering->getLevels()[0] ?? null)
+                : null;
+
+            if ($level instanceof NumberingLevel) {
+                $format = $level->getFormat();
+                $start = max(1, (int) $level->getStart());
+            }
+        }
+
+        return [
+            'style' => is_string($styleName) && $styleName !== '' ? $styleName : null,
+            'depth' => $depth,
+            'format' => is_string($format) && $format !== '' ? strtolower($format) : null,
+            'start' => $start,
+        ];
+    }
+
+    /**
      * Blok untuk elemen teks tunggal di tingkat section.
      *
      * @return array{html: string, plain: string, images: list<string>}
@@ -588,7 +747,11 @@ final class WordQuestionParser
      */
     private function textWithStyle(WordText|PreserveText $element): string
     {
-        return html_entity_decode((string) $element->getText(), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $text = html_entity_decode((string) $element->getText(), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        // Non-breaking space (dari Word atau entitas &nbsp;) disamakan dengan
+        // spasi biasa supaya pola penomoran/opsi tetap terbaca.
+        return str_replace(["\u{00A0}", "\u{202F}"], ' ', $text);
     }
 
     /**
@@ -622,58 +785,299 @@ final class WordQuestionParser
     }
 
     /**
-     * Petik baris kunci jawaban global; kembalikan [blok tersisa, urutan huruf].
+     * Petik baris kunci jawaban dari alur paragraf.
+     *
+     * Tiga bentuk yang dikenali:
+     *   - Berlabel & menempel pada soal: "Kunci Jawaban: B" → tetap di alur
+     *     agar `segment()` memasangnya ke soal yang sedang berjalan.
+     *   - Daftar urut: "Kunci Jawaban: B, C, D" → dipasang urut ke soal yang
+     *     belum punya kunci sendiri.
+     *   - Blok "KUNCI JAWABAN" berisi pasangan "1. B" / "1 B" → dipasangkan
+     *     ke nomor soal ASLI, sehingga nomor tidak wajib berurutan.
+     *
+     * Kunci berlabel tunggal di akhir dokumen dianggap daftar global supaya
+     * dokumen lama (satu baris kunci untuk beberapa soal) tetap terbaca.
      *
      * @param  list<array{html: string, plain: string, images: list<string>}>  $blocks
-     * @return array{0: list<array{html: string, plain: string, images: list<string>}>, 1: list<string>}
+     * @return array{
+     *     0: list<array{html: string, plain: string, images: list<string>}>,
+     *     1: list<string>,
+     *     2: array<int, string>
+     * }
      */
     private function collectGlobalAnswerKeys(array $blocks): array
     {
-        $keys = [];
+        $flatKeys = [];
+        $keysByNumber = [];
         $kept = [];
+        $inKeySection = false;
+        $sawQuestion = false;
 
-        foreach ($blocks as $block) {
-            $plain = $block['plain'];
+        foreach ($blocks as $index => $block) {
+            $plain = trim($block['plain']);
 
-            if (preg_match('/^\s*(?:kunci\s*jawaban|kunci|jawaban|answer\s*key|answers?)\s*[:.\-)]?\s*([A-E](?:\s*[,;:]?\s*[A-E])*)\s*\.?\s*$/i', $plain, $match)) {
-                foreach (preg_split('/[\s,;:]+/', strtoupper($match[1])) as $letter) {
-                    if (strlen($letter) === 1 && str_contains('ABCDE', $letter)) {
-                        $keys[] = $letter;
-                    }
+            if ($plain === '') {
+                $kept[] = $block;
+
+                continue;
+            }
+
+            // Judul blok kunci: "KUNCI JAWABAN" / "Kunci Jawaban dan Pembahasan".
+            if ($this->isAnswerKeyHeading($plain)) {
+                $inKeySection = true;
+
+                continue;
+            }
+
+            // Baris berlabel: "Kunci Jawaban: ..." / "Answer: ...".
+            if (preg_match(self::ANSWER_KEY_LABEL_PATTERN, $plain, $match)) {
+                $payload = trim($match[1]);
+                $parsed = $this->parseAnswerKeyPayload($payload);
+
+                if ($parsed === null) {
+                    // Label dikenali tetapi isinya bukan kunci (mis. kalimat
+                    // "Jawaban: uraian bebas") — biarkan sebagai paragraf.
+                    $kept[] = $block;
+
+                    continue;
+                }
+
+                if ($parsed['byNumber'] !== null) {
+                    $keysByNumber += $parsed['byNumber'];
+
+                    continue;
+                }
+
+                $letters = $parsed['flat'] ?? [];
+                $isBare = (bool) preg_match('/^\(?\s*[A-E]\s*\)?\s*\.?$/iu', $payload);
+
+                /*
+                 * Satu huruf tanpa penjelasan adalah kunci inline bila masih
+                 * ada soal berikutnya. Di akhir dokumen (atau sebelum soal
+                 * pertama) baris itu diperlakukan sebagai daftar global —
+                 * perilaku lama untuk "Kunci Jawaban: B" di penutup.
+                 */
+                $keepInline = $sawQuestion
+                    && (! $isBare || $this->hasQuestionStartAfter($blocks, $index));
+
+                if (count($letters) === 1 && $keepInline) {
+                    $kept[] = $block;
+
+                    continue;
+                }
+
+                foreach ($letters as $letter) {
+                    $flatKeys[] = $letter;
                 }
 
                 continue;
             }
 
+            // Isi blok kunci: pasangan nomor–huruf atau daftar huruf.
+            if ($inKeySection) {
+                $parsed = $this->parseAnswerKeyPayload($plain);
+
+                if ($parsed !== null) {
+                    if ($parsed['byNumber'] !== null) {
+                        $keysByNumber += $parsed['byNumber'];
+                    } else {
+                        foreach ($parsed['flat'] ?? [] as $letter) {
+                            $flatKeys[] = $letter;
+                        }
+                    }
+
+                    continue;
+                }
+
+                // Bukan baris kunci lagi → kembali ke alur paragraf normal.
+                $inKeySection = false;
+            }
+
+            if ($this->blockStartsQuestion($block)) {
+                $sawQuestion = true;
+            }
+
             $kept[] = $block;
         }
 
-        return [$kept, $keys];
+        return [$kept, $flatKeys, $keysByNumber];
+    }
+
+    /**
+     * Apakah blok ini judul blok kunci jawaban (tanpa isi)?
+     */
+    private function isAnswerKeyHeading(string $plain): bool
+    {
+        return (bool) preg_match(
+            '/^(?:kunci(?:\s*jawaban(?:nya)?)?|jawaban|answer\s*key|answers?)(?:\s*(?:&|dan)\s*pembahasan)?\s*[:.\-]?\s*$/iu',
+            trim($plain),
+        );
+    }
+
+    /**
+     * Apakah masih ada awal soal setelah blok ke-$index? Baris kunci lain
+     * (mis. "2. C" di daftar kunci) tidak dihitung sebagai soal.
+     *
+     * @param  list<array{html: string, plain: string, images: list<string>}>  $blocks
+     */
+    private function hasQuestionStartAfter(array $blocks, int $index): bool
+    {
+        $total = count($blocks);
+
+        for ($i = $index + 1; $i < $total; $i++) {
+            $plain = trim($blocks[$i]['plain']);
+
+            if ($plain === '') {
+                continue;
+            }
+
+            if ($this->isAnswerKeyHeading($plain)) {
+                return false;
+            }
+
+            if (preg_match(self::ANSWER_KEY_LABEL_PATTERN, $plain)) {
+                continue;
+            }
+
+            if ($this->parseAnswerKeyPayload($plain) !== null) {
+                continue;
+            }
+
+            if ($this->blockStartsQuestion($blocks[$i])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Apakah blok ini awal soal? Selain penomoran manual, butir daftar
+     * otomatis Word berformat angka juga dihitung sebagai awal soal supaya
+     * baris "Kunci Jawaban: B" di antara soal berdaftar tetap diperlakukan
+     * sebagai kunci inline, bukan daftar kunci global.
+     *
+     * @param  array{html: string, plain: string, images: list<string>, list?: array{style: string|null, depth: int, format: string|null, start: int}|null}  $block
+     */
+    private function blockStartsQuestion(array $block): bool
+    {
+        $format = $block['list']['format'] ?? null;
+
+        if (is_string($format) && str_starts_with($format, 'decimal')) {
+            return true;
+        }
+
+        return $this->matchQuestionStart(ltrim($block['plain'])) !== null;
+    }
+
+    /**
+     * Baca isi kunci jawaban dalam berbagai bentuk.
+     *
+     * Diterima: "B" / "b" / "(B)" / "B. 96" (satu huruf, boleh dengan
+     * penjelasan), "B, C, D" (daftar urut), "1. B, 2. C" / "1-B; 2-C" /
+     * "1 B 2 C" (pasangan nomor soal).
+     *
+     * @return array{flat: list<string>|null, byNumber: array<int, string>|null}|null
+     */
+    private function parseAnswerKeyPayload(string $payload): ?array
+    {
+        $text = trim($payload);
+
+        if ($text === '') {
+            return null;
+        }
+
+        /*
+         * 1) Pasangan nomor–huruf. Sisa teks setelah pasangan dipotong;
+         *    kalau sisanya masih mengandung huruf berarti baris itu
+         *    kalimat biasa, bukan daftar kunci (mis. "1. Berapa hasil...").
+         */
+        $pairPattern = '/(?<![\p{L}\d])(\d{1,3})\s*(?:[.)\]:\-–—]|\s)\s*\(?([A-E])\)?(?![\p{L}\d])/iu';
+
+        if (preg_match_all($pairPattern, $text, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE) > 0) {
+            $byNumber = [];
+            $cuts = [];
+
+            foreach ($matches as $match) {
+                $number = (int) $match[1][0];
+                $letter = strtoupper($match[2][0]);
+
+                $byNumber[$number] ??= $letter;
+                $cuts[] = [$match[0][1], strlen($match[0][0])];
+            }
+
+            // Potong dari belakang supaya offset awal tidak bergeser.
+            usort($cuts, static fn (array $a, array $b): int => $b[0] <=> $a[0]);
+            $remainder = $text;
+
+            foreach ($cuts as [$offset, $length]) {
+                $remainder = substr($remainder, 0, $offset).substr($remainder, $offset + $length);
+            }
+
+            if ($byNumber !== [] && ! preg_match('/\p{L}/u', $remainder)) {
+                return ['flat' => null, 'byNumber' => $byNumber];
+            }
+        }
+
+        // 2) Huruf dalam kurung: "(B)" / "(b) penjelasan".
+        if (preg_match('/^\(\s*([A-E])\s*\)\s*(.*)$/iu', $text, $match)) {
+            return ['flat' => [strtoupper($match[1])], 'byNumber' => null];
+        }
+
+        // 3) Daftar huruf: "B, C, D" / "B C D" / "B.C.D".
+        if (preg_match('/^([A-E](?:\s*[,;:\/.\s]\s*[A-E])+)\s*\.?$/iu', $text, $match)) {
+            preg_match_all('/[A-E]/i', $match[1], $letters);
+
+            return [
+                'flat' => array_values(array_unique(array_map('strtoupper', $letters[0]))),
+                'byNumber' => null,
+            ];
+        }
+
+        // 4) Satu huruf, boleh diikuti penjelasan: "B" / "B. 96" / "b) 96".
+        if (preg_match('/^([A-E])\s*(?:[.)\]:]\s*(.*))?$/iu', $text, $match)) {
+            return ['flat' => [strtoupper($match[1])], 'byNumber' => null];
+        }
+
+        return null;
     }
 
     /**
      * Segmentasi blok → butir soal mentah (belum disanitasi per-butir).
      *
-     * State: soal berjalan menyimpan paragraf teks, opsi per label, dan
-     * kunci inline (jika ada). Baris di luar soal pertama diabaikan.
+     * Toleran terhadap variasi penulisan yang umum di dokumen guru:
+     * penomoran `1.` / `1)` / `1.Teks` / `Soal 1.` / `1 -`, opsi `A.` /
+     * `A)` / `(A)` / `A:` / `a.`, tabel opsi 2 kolom, dan penanda kunci
+     * yang menempel di baris opsi.
      *
-     * @param  list<array{html: string, plain: string, images: list<string>}>  $blocks
+     * @param  list<array{html: string, plain: string, images: list<string>, list?: array{style: string|null, depth: int, format: string|null, start: int}|null}>  $blocks
      * @return array<int, array{
      *     textParts: list<string>,
      *     images: list<string>,
      *     options: array<int, array{label: string, parts: list<string>}>,
      *     key: string|null,
+     *     source_number: int,
      * }>
      */
     private function segment(array $blocks): array
     {
         $raw = [];
         $question = null;
+        $lastQuestionNumber = 0;
 
-        foreach ($blocks as $block) {
+        /** @var array<string, int> $listCounters nomor terakhir per "style|depth" */
+        $listCounters = [];
+
+        /** @var array<string, true> $questionListStyles daftar yang dipakai sebagai nomor soal */
+        $questionListStyles = [];
+
+        /** @var array<string, true> $optionListStyles daftar yang dipakai sebagai opsi */
+        $optionListStyles = [];
+
+        foreach ($blocks as $index => $block) {
             $plain = ltrim($block['plain']);
 
-            if ($plain === '') {
+            if (trim($plain) === '') {
                 // Blok gambar murni: tetap tempel ke soal berjalan supaya
                 // gambar tidak hilang. Teks kosong tidak menyisipkan paragraf.
                 if ($question !== null && $block['images'] !== []) {
@@ -686,38 +1090,98 @@ final class WordQuestionParser
             }
 
             // Baris hanya berisi huruf A–E (mis. judul kolom tabel kunci).
-            if (preg_match('/^[A-E](?:\s+[A-E]){1,4}$/i', $plain)) {
+            if (preg_match('/^[A-E](?:\s+[A-E]){1,4}$/i', trim($plain))) {
                 continue;
             }
 
-            // Mulai butir soal baru: "12. " / "12)".
-            if (preg_match('/^(\d{1,3})\s*[.)]\s+/', $plain, $match)) {
+            $start = null;
+            $option = null;
+
+            // ---- Daftar otomatis Word (nomor/huruf tidak ada di teks) ----
+            $list = $block['list'] ?? null;
+
+            if ($list !== null) {
+                $listKind = $this->classifyListBlock(
+                    $blocks,
+                    (int) $index,
+                    $list,
+                    $question,
+                    $questionListStyles,
+                    $optionListStyles,
+                    $listCounters,
+                );
+
+                if ($listKind === 'question') {
+                    if ($list['style'] !== null) {
+                        $questionListStyles[$list['style']] = true;
+                    }
+
+                    // Prefix kosong: penanda nomor tidak pernah ikut ke teks,
+                    // jadi tidak ada yang perlu dipotong.
+                    $start = [
+                        'prefix' => '',
+                        'number' => $this->nextListNumber($list, $listCounters, $lastQuestionNumber),
+                        'rest' => trim($plain),
+                    ];
+                } elseif ($listKind === 'option') {
+                    if ($list['style'] !== null) {
+                        $optionListStyles[$list['style']] = true;
+                    }
+
+                    // Label diberikan berurutan A–E per soal (bukan dari
+                    // counter Word) agar daftar yang tersambung antar-soal
+                    // tetap mulai dari A.
+                    $option = ['prefix' => '', 'label' => $this->nextListOptionLabel($question)];
+                }
+            }
+
+            // ---- Penomoran/opsi yang ditulis manual ----
+            if ($start === null && $option === null) {
+                $start = $this->matchQuestionStart($plain);
+
+                if ($start === null) {
+                    $option = $this->matchOptionStart($plain);
+                }
+            }
+
+            // ---- Mulai butir soal baru ----
+            if ($start !== null) {
                 if ($question !== null) {
                     $raw[] = $question;
                 }
+
+                $lastQuestionNumber = $start['number'];
 
                 $question = [
                     'textParts' => [],
                     'images' => [],
                     'options' => [],
                     'key' => null,
+                    'source_number' => $start['number'],
                 ];
-                $parts = &$question['textParts'];
-                $this->absorbBlock($question, $block, $match[0], $parts);
-                unset($parts);
+
+                if ($start['rest'] !== '') {
+                    $parts = &$question['textParts'];
+                    $this->absorbBlock($question, $block, $start['prefix'], $parts);
+                    unset($parts);
+                } elseif ($block['images'] !== []) {
+                    // Penomoran di baris sendiri: teks soal menyusul, gambar
+                    // tetap milik soal ini.
+                    array_push($question['images'], ...$block['images']);
+                }
 
                 continue;
             }
 
-            // Mulai opsi: "A. teks", "A) teks", "A   teks".
-            if (preg_match('/^([A-E])\s*(?:[.)]\s+|\s{2,})/', $plain, $match)) {
+            // ---- Mulai opsi jawaban ----
+            if ($option !== null) {
                 if ($question === null) {
                     continue;
                 }
 
-                $label = $match[1];
+                $label = $option['label'];
 
-                // Baris opsi dengan penanda yang sama = lanjutan opsi itu;
+                // Baris opsi dengan label yang sama = lanjutan opsi itu;
                 // label baru = opsi baru (A→B→C→…).
                 $lastIndex = count($question['options']) - 1;
                 if ($question['options'] === [] || $question['options'][$lastIndex]['label'] !== $label) {
@@ -725,20 +1189,31 @@ final class WordQuestionParser
                     $lastIndex = count($question['options']) - 1;
                 }
 
+                // Penanda kunci menempel di baris opsi: "B. 96 (kunci)",
+                // "B. 96 *", "B. 96 ✓". Penanda dibuang dari teks opsi dan
+                // labelnya jadi kunci bila belum ada kunci eksplisit.
+                $optionBlock = $block;
+                if ($this->hasOptionKeyMarker($optionBlock['html'])) {
+                    $optionBlock['html'] = $this->removeOptionKeyMarker($optionBlock['html']);
+                    $question['key'] ??= $label;
+                }
+
                 $parts = &$question['options'][$lastIndex]['parts'];
-                $this->absorbBlock($question, $block, $match[0], $parts);
+                $this->absorbBlock($question, $optionBlock, $option['prefix'], $parts);
                 unset($parts);
 
                 continue;
             }
 
-            // Paragraf biasa: kunci inline atau kontinuasi pertanyaan/opsi.
+            // ---- Paragraf biasa: kunci inline atau lanjutan ----
             if ($question === null) {
                 continue;
             }
 
-            if (preg_match('/^\s*(?:kunci\s*jawaban|kunci|jawaban)\s*[:.\-)]?\s*([A-E])\b/i', $plain, $keyMatch)) {
-                $question['key'] = strtoupper($keyMatch[1]);
+            $inlineKey = $this->matchInlineAnswerKey($plain);
+            if ($inlineKey !== null) {
+                // Kunci eksplisit menang atas penanda di baris opsi.
+                $question['key'] = $inlineKey;
 
                 continue;
             }
@@ -760,6 +1235,269 @@ final class WordQuestionParser
         }
 
         return $raw;
+    }
+
+    /**
+     * Tentukan peran satu butir daftar otomatis Word.
+     *
+     * - Format huruf (`upperLetter`/`lowerLetter`) → opsi A–E.
+     * - Format angka (`decimal…`) → soal, KECUALI daftar baru yang muncul di
+     *   tengah soal yang belum punya opsi/kunci dan panjangnya 2–5 butir
+     *   pendek (pola lazim "opsi bernomor"). Heuristik ini sengaja dibatasi
+     *   ketat agar daftar soal yang dimulai ulang tidak ikut jadi opsi.
+     * - Bullet/format lain → tetap teks biasa.
+     *
+     * @param  list<array{html: string, plain: string, images: list<string>, list?: array{style: string|null, depth: int, format: string|null, start: int}|null}>  $blocks
+     * @param  array{style: string|null, depth: int, format: string|null, start: int}  $list
+     * @param  array{textParts: list<string>, images: list<string>, options: array<int, array{label: string, parts: list<string>}>, key: string|null, source_number: int}|null  $question
+     * @param  array<string, true>  $questionListStyles
+     * @param  array<string, true>  $optionListStyles
+     * @param  array<string, int>  $counters
+     */
+    private function classifyListBlock(
+        array $blocks,
+        int $index,
+        array $list,
+        ?array $question,
+        array $questionListStyles,
+        array $optionListStyles,
+        array $counters,
+    ): ?string {
+        $format = $list['format'];
+        $style = $list['style'];
+
+        if ($format === 'upperletter' || $format === 'lowerletter') {
+            if ($question === null || count($question['options']) >= 5) {
+                return null;
+            }
+
+            if ($style !== null && isset($optionListStyles[$style])) {
+                return 'option';
+            }
+
+            // Satu butir huruf tunggal lebih mungkin sub-daftar di dalam teks.
+            return $this->countListRun($blocks, $index, $list) >= 2 ? 'option' : null;
+        }
+
+        if (! is_string($format) || ! str_starts_with($format, 'decimal')) {
+            return null;
+        }
+
+        if ($style === null || isset($questionListStyles[$style])) {
+            return 'question';
+        }
+
+        if (isset($optionListStyles[$style])) {
+            return 'option';
+        }
+
+        // Opsi bernomor hanya masuk akal untuk soal yang belum punya opsi
+        // maupun kunci, agar soal PG lengkap / soal uraian tidak "menelan"
+        // daftar soal berikutnya.
+        if ($question === null || $question['key'] !== null || $question['options'] !== []) {
+            return 'question';
+        }
+
+        $counterKey = $style.'|'.$list['depth'];
+        $runLength = $this->countListRun($blocks, $index, $list);
+        $textLength = mb_strlen(trim((string) ($blocks[$index]['plain'] ?? '')));
+
+        $looksLikeOption = ! isset($counters[$counterKey])
+            && $runLength >= 2
+            && $runLength <= 5
+            && $textLength <= 300;
+
+        return $looksLikeOption ? 'option' : 'question';
+    }
+
+    /**
+     * Jumlah butir berurutan dengan style/level daftar yang sama mulai dari
+     * indeks tertentu (blok kosong dilewati, bukan memutus hitungan).
+     *
+     * @param  list<array{html: string, plain: string, images: list<string>, list?: array{style: string|null, depth: int, format: string|null, start: int}|null}>  $blocks
+     * @param  array{style: string|null, depth: int, format: string|null, start: int}  $list
+     */
+    private function countListRun(array $blocks, int $index, array $list): int
+    {
+        $count = 0;
+
+        for ($i = $index, $total = count($blocks); $i < $total; $i++) {
+            $candidate = $blocks[$i]['list'] ?? null;
+
+            if ($candidate === null
+                || $candidate['style'] !== $list['style']
+                || $candidate['depth'] !== $list['depth']) {
+                break;
+            }
+
+            if (trim((string) $blocks[$i]['plain']) === '') {
+                continue;
+            }
+
+            $count++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * Nomor soal untuk butir daftar angka. Counter per "style|depth" meniru
+     * perilaku Word, dan level yang lebih dalam di-reset saat level dangkal
+     * muncul.
+     *
+     * Daftar baru (`numId` baru) selalu kembali ke `start`; bila soal sudah
+     * ada, nomor dilanjutkan dari soal terakhir supaya soal 6–10 pada daftar
+     * yang dimulai ulang tidak berubah jadi 1–5.
+     *
+     * @param  array{style: string|null, depth: int, format: string|null, start: int}  $list
+     * @param  array<string, int>  $counters
+     */
+    private function nextListNumber(array $list, array &$counters, int $lastQuestionNumber): int
+    {
+        $style = $list['style'] ?? '';
+        $depth = $list['depth'];
+        $key = $style.'|'.$depth;
+
+        foreach (array_keys($counters) as $otherKey) {
+            $otherKey = (string) $otherKey;
+
+            if (! str_starts_with($otherKey, $style.'|')) {
+                continue;
+            }
+
+            if ((int) substr($otherKey, strlen($style) + 1) > $depth) {
+                unset($counters[$otherKey]);
+            }
+        }
+
+        $isFirst = ! isset($counters[$key]);
+        $number = $isFirst ? $list['start'] : $counters[$key] + 1;
+
+        if ($isFirst && $lastQuestionNumber > 0) {
+            $number = $lastQuestionNumber + 1;
+        }
+
+        $counters[$key] = $number;
+
+        return max(1, $number);
+    }
+
+    /**
+     * Label opsi untuk butir daftar huruf: A–E sesuai urutan opsi pada soal
+     * berjalan. Batas 5 opsi tetap dijaga `classifyListBlock()`.
+     *
+     * @param  array{textParts: list<string>, images: list<string>, options: array<int, array{label: string, parts: list<string>}>, key: string|null, source_number: int}|null  $question
+     */
+    private function nextListOptionLabel(?array $question): string
+    {
+        $position = $question === null ? 0 : count($question['options']);
+
+        return chr(ord('A') + min($position, 4));
+    }
+
+    /**
+     * Deteksi awal butir soal yang toleran terhadap variasi penomoran.
+     *
+     * Diterima: "1. ", "1) ", "1.Teks", "1)Teks", "1 - Teks", "1. " di
+     * baris sendiri, "Soal 1.", "Nomor 1)", "No. 1", "Q1.".
+     *
+     * @return array{prefix: string, number: int, rest: string}|null
+     */
+    private function matchQuestionStart(string $plain): ?array
+    {
+        $plain = ltrim($plain);
+
+        // Label eksplisit: "Soal 1.", "Nomor 1)", "No. 1", "Q1."
+        if (preg_match(
+            '/^(?:soal|nomor|no|q)\s*[.:\-)]?\s*(\d{1,3})\s*(?:([.)\]:]|[-–—])\s*|\s+)(.*)$/iu',
+            $plain,
+            $match,
+        )) {
+            $rest = $match[3];
+            $prefix = substr($plain, 0, strlen($plain) - strlen($rest));
+
+            return ['prefix' => $prefix, 'number' => (int) $match[1], 'rest' => $rest];
+        }
+
+        // Nomor polos: "1. Teks", "1) Teks", "1.Teks", "1 - Teks".
+        if (preg_match('/^(\d{1,3})\s*([.)\]:]|[-–—])(\s*)(.*)$/u', $plain, $match)) {
+            $separator = $match[2];
+            $space = $match[3];
+            $rest = $match[4];
+
+            // "3.14" / "1.2" bukan nomor soal (titik langsung diikuti angka).
+            if ($space === '' && preg_match('/^\d/', $rest)) {
+                return null;
+            }
+
+            // Strip hanya sah bila diikuti spasi ("1 - Teks").
+            if (($separator === '-' || $separator === '–' || $separator === '—') && $space === '') {
+                return null;
+            }
+
+            $prefix = substr($plain, 0, strlen($plain) - strlen($rest));
+
+            return ['prefix' => $prefix, 'number' => (int) $match[1], 'rest' => $rest];
+        }
+
+        return null;
+    }
+
+    /**
+     * Deteksi awal opsi: "A. ", "A) ", "(A) ", "A: ", "A - ", "a. ",
+     * "A.Teks", "• A. Teks", dan sel tabel "A  Teks".
+     *
+     * @return array{prefix: string, label: string}|null
+     */
+    private function matchOptionStart(string $plain): ?array
+    {
+        $plain = ltrim($plain);
+
+        // "(A) Teks"
+        if (preg_match('/^(\(\s*([A-Ea-e])\s*\))\s*/u', $plain, $match)) {
+            return ['prefix' => $match[0], 'label' => strtoupper($match[2])];
+        }
+
+        // "A. Teks", "A) Teks", "A: Teks", "A - Teks", "A.Teks", bullet.
+        if (preg_match('/^(?:[•▪·*]\s*|[-–—]\s+)?([A-Ea-e])\s*([.):]|[-–—])\s*/u', $plain, $match)) {
+            return ['prefix' => $match[0], 'label' => strtoupper($match[1])];
+        }
+
+        // Sel tabel / opsi dipisah dua spasi atau lebih: "A   Teks".
+        if (preg_match('/^(?:[•▪·*]\s*|[-–—]\s+)?([A-Ea-e])\s{2,}/u', $plain, $match)) {
+            return ['prefix' => $match[0], 'label' => strtoupper($match[1])];
+        }
+
+        return null;
+    }
+
+    /**
+     * Kunci eksplisit di dalam blok soal: "Kunci Jawaban: B", "Kunci: b",
+     * "Jawaban: (B)", "Jawaban Benar: B", "Answer: B", "Kunci: B. 96".
+     */
+    private function matchInlineAnswerKey(string $plain): ?string
+    {
+        if (! preg_match(self::ANSWER_KEY_LABEL_PATTERN, trim($plain), $match)) {
+            return null;
+        }
+
+        $parsed = $this->parseAnswerKeyPayload($match[1]);
+
+        if ($parsed === null || $parsed['byNumber'] !== null || count($parsed['flat'] ?? []) !== 1) {
+            return null;
+        }
+
+        return $parsed['flat'][0];
+    }
+
+    private function hasOptionKeyMarker(string $text): bool
+    {
+        return (bool) preg_match(self::OPTION_KEY_MARKER_PATTERN, $text);
+    }
+
+    private function removeOptionKeyMarker(string $text): string
+    {
+        return rtrim((string) preg_replace(self::OPTION_KEY_MARKER_PATTERN, '', $text));
     }
 
     /**
@@ -793,6 +1531,14 @@ final class WordQuestionParser
      */
     private function stripPrefix(string $html, string $prefix): string
     {
+        if ($prefix === '') {
+            return $html;
+        }
+
+        // Teks blok bisa membawa spasi awal sementara prefix diambil dari
+        // teks yang sudah di-ltrim; samakan dulu supaya tetap terpotong.
+        $html = ltrim($html);
+
         if (str_starts_with($html, $prefix)) {
             return substr($html, strlen($prefix));
         }

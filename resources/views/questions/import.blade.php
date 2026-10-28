@@ -4,7 +4,7 @@
 @endphp
 
 <x-layouts.app title="Import Soal dari Word"
-               subtitle="Unggah template .docx — soal, opsi, dan kunci jawaban diekstrak otomatis.">
+               subtitle="Unggah file .docx — format penulisan fleksibel; soal, opsi, dan kunci jawaban diekstrak otomatis.">
     <form method="POST" action="{{ route('questions.import.parse') }}"
           enctype="multipart/form-data" data-import-form>
         @csrf
@@ -73,7 +73,7 @@
                     Seret berkas ke sini, atau <span class="{{ $errors->has('file') ? 'text-danger' : 'text-brand' }}">pilih berkas</span>
                 </span>
                 <span class="text-caption text-secondary">
-                    Format .docx · maksimal 5 MB · mengikuti template baku
+                    Format .docx · maksimal 5 MB · template baku tersedia sebagai contoh
                 </span>
                 {{-- Input aslinya disembunyikan; penandaan error ada pada
                      label/drop-zone di atas, bukan pada input ini. --}}
@@ -92,42 +92,74 @@
             @enderror
         </x-card>
 
-        {{-- Panduan format singkat. --}}
-        <x-card title="Panduan Format Template">
+        {{-- Panduan format: template hanya contoh, variasi umum tetap diterima. --}}
+        <x-card title="Format yang Dikenali (Fleksibel)">
             <ul class="grid gap-2 text-sm text-secondary sm:grid-cols-2">
                 <li class="flex gap-2">
                     <span class="font-medium text-brand-ink">1.</span>
-                    Nomor soal diawali angka dan titik, misal <code class="rounded bg-muted px-1.5 py-0.5 text-primary">1. Teks soal</code>
+                    <span>
+                        Nomor soal fleksibel: <code class="rounded bg-muted px-1.5 py-0.5 text-primary">1. Teks</code>,
+                        <code class="rounded bg-muted px-1.5 py-0.5 text-primary">1) Teks</code>,
+                        <code class="rounded bg-muted px-1.5 py-0.5 text-primary">1.Teks</code>,
+                        <code class="rounded bg-muted px-1.5 py-0.5 text-primary">Soal 1.</code>,
+                        <code class="rounded bg-muted px-1.5 py-0.5 text-primary">No. 1</code>, atau
+                        <code class="rounded bg-muted px-1.5 py-0.5 text-primary">1 - Teks</code>.
+                        Nomor tidak harus berurutan.
+                    </span>
                 </li>
                 <li class="flex gap-2">
                     <span class="font-medium text-brand-ink">2.</span>
-                    Opsi diawali huruf dan titik, misal <code class="rounded bg-muted px-1.5 py-0.5 text-primary">A. opsi pertama</code>
+                    <span>
+                        Opsi: <code class="rounded bg-muted px-1.5 py-0.5 text-primary">A. opsi</code>,
+                        <code class="rounded bg-muted px-1.5 py-0.5 text-primary">A) opsi</code>,
+                        <code class="rounded bg-muted px-1.5 py-0.5 text-primary">(A) opsi</code>,
+                        <code class="rounded bg-muted px-1.5 py-0.5 text-primary">a. opsi</code>, atau
+                        tabel 2 kolom (huruf | teks). Huruf A–E.
+                    </span>
                 </li>
                 <li class="flex gap-2">
                     <span class="font-medium text-brand-ink">3.</span>
-                    Soal tanpa opsi otomatis menjadi <x-badge variant="neutral">Uraian</x-badge>
+                    <span>
+                        Daftar otomatis Word (Format &gt; Numbering): angka
+                        <code class="rounded bg-muted px-1.5 py-0.5 text-primary">1.</code> untuk soal dan huruf
+                        <code class="rounded bg-muted px-1.5 py-0.5 text-primary">a.</code> untuk opsi ikut dikenali
+                        tanpa perlu diketik ulang.
+                    </span>
                 </li>
                 <li class="flex gap-2">
                     <span class="font-medium text-brand-ink">4.</span>
-                    Kunci: baris <code class="rounded bg-muted px-1.5 py-0.5 text-primary">Kunci Jawaban: B</code> di dalam blok soal, atau kumpulan di akhir dokumen urut nomor, misal <code class="rounded bg-muted px-1.5 py-0.5 text-primary">Kunci Jawaban: B, C</code>
+                    Soal tanpa opsi otomatis menjadi <x-badge variant="neutral">Uraian</x-badge>
                 </li>
                 <li class="flex gap-2">
                     <span class="font-medium text-brand-ink">5.</span>
-                    Soal bergambar: sisipkan gambar di dalam blok soal — <b>gambar pertama</b> tiap soal yang disimpan
+                    <span>
+                        Kunci: <code class="rounded bg-muted px-1.5 py-0.5 text-primary">Kunci Jawaban: B</code> di blok soal,
+                        tanda <code class="rounded bg-muted px-1.5 py-0.5 text-primary">(kunci)</code> / <code class="rounded bg-muted px-1.5 py-0.5 text-primary">*</code> / <code class="rounded bg-muted px-1.5 py-0.5 text-primary">✓</code> di baris opsi,
+                        atau daftar <code class="rounded bg-muted px-1.5 py-0.5 text-primary">Kunci Jawaban: 1. B, 2. C</code>
+                        / <code class="rounded bg-muted px-1.5 py-0.5 text-primary">Kunci Jawaban: B, C</code>.
+                    </span>
                 </li>
                 <li class="flex gap-2">
                     <span class="font-medium text-brand-ink">6.</span>
+                    <span>
+                        Tabel data dan gambar di dalam blok soal ikut tersimpan —
+                        <b>gambar pertama</b> tiap soal yang dipakai.
+                    </span>
+                </li>
+                <li class="flex gap-2">
+                    <span class="font-medium text-brand-ink">7.</span>
                     Batas unggah: maksimal <b>100 soal</b> per berkas · berkas maksimal 5 MB
                 </li>
             </ul>
             <p class="mt-3 text-caption text-secondary">
+                Template baku hanya contoh — Anda tidak wajib menyalinnya persis.
                 Teks dibersihkan otomatis dari style tersembunyi bawaan Word dan
-                kode berbahaya sebelum disimpan (aman untuk konten soal).
+                kode berbahaya sebelum disimpan.
             </p>
         </x-card>
 
         <div class="flex flex-wrap items-center gap-3">
-            <x-button type="submit" data-import-submit>
+            <x-button type="submit" data-import-submit data-loading-label="Membaca dokumen…">
                 <x-icon name="upload" /> Baca &amp; Pratinjau Soal
             </x-button>
             <x-button :href="route('questions.import.template')" variant="secondary">
@@ -135,6 +167,14 @@
             </x-button>
             <x-button :href="route('questions.index')" variant="ghost">Batal</x-button>
         </div>
+
+        {{-- Ekspektasi waktu: parsing .docx terjadi di server setelah
+             unggahan selesai, jadi guru perlu tahu bahwa menunggu adalah
+             normal dan menutup halaman akan membatalkan proses. --}}
+        <p class="mt-2 text-caption text-secondary">
+            Proses membaca dokumen berjalan di server. Jangan tutup halaman ini
+            sampai pratinjau soal tampil.
+        </p>
     </form>
 
     @vite('resources/js/questions/import.js')

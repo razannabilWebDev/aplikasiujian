@@ -94,7 +94,7 @@
         @endunless
 
         <div class="mt-6 flex flex-wrap gap-3">
-            <x-button type="submit">{{ $editing ? 'Simpan Perubahan' : 'Simpan Pengguna' }}</x-button>
+            <x-button type="submit" data-loading-label="Menyimpan…">{{ $editing ? 'Simpan Perubahan' : 'Simpan Pengguna' }}</x-button>
             <x-button :href="route('users.index')" variant="secondary">Batal</x-button>
         </div>
     </form>

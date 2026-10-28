@@ -27,16 +27,89 @@
 
 import Toast from '../toast';
 import { closeModal } from '../modal';
-import { isTerminal, readConfig, reportTerminal, send } from './bridge';
+import { isLocked, isTerminal, readConfig, reportTerminal, send } from './bridge';
 import { createAutosave } from './autosave';
 import { createHeartbeat } from './heartbeat';
 import { createTimer } from './timer';
 import { installGuard } from './guard';
 import { installFullscreenGuard } from './fullscreen';
+import { installBackGuard } from './back-guard';
 
 const STORAGE_KEY = 'exam:text-scale';
 
 const SUBMIT_MODAL_ID = '#exam-submit';
+
+const DRAFTS_KEY_PREFIX = 'exam:drafts:';
+
+function getDraftKey(sessionId) {
+    return `${DRAFTS_KEY_PREFIX}${sessionId}`;
+}
+
+function readDrafts(sessionId) {
+    try {
+        const raw = localStorage.getItem(getDraftKey(sessionId));
+        if (!raw) {
+            return [];
+        }
+
+        const parsed = JSON.parse(raw);
+
+        return Array.isArray(parsed) ? parsed : [];
+    } catch {
+        return [];
+    }
+}
+
+function saveDrafts(sessionId, drafts) {
+    if (!sessionId || !Array.isArray(drafts) || drafts.length === 0) {
+        return;
+    }
+
+    try {
+        localStorage.setItem(getDraftKey(sessionId), JSON.stringify(drafts));
+    } catch {
+        // Abaikan
+    }
+}
+
+function clearDrafts(sessionId) {
+    if (!sessionId) {
+        return;
+    }
+
+    try {
+        localStorage.removeItem(getDraftKey(sessionId));
+    } catch {
+        // Abaikan
+    }
+}
+
+function snapshotDraftsFromAutosave(autosave) {
+    if (!autosave || typeof autosave.snapshotDrafts !== 'function') {
+        return [];
+    }
+
+    try {
+        return autosave.snapshotDrafts() || [];
+    } catch {
+        return [];
+    }
+}
+
+async function flushWithTimeout(autosave, ms = 2500) {
+    if (!autosave || typeof autosave.flushPending !== 'function') {
+        return true;
+    }
+
+    try {
+        return await Promise.race([
+            autosave.flushPending(),
+            new Promise((resolve) => setTimeout(() => resolve(false), ms)),
+        ]);
+    } catch {
+        return false;
+    }
+}
 
 /* ------------------------------------------------------------------ */
 /* Navigasi soal                                                       */
@@ -59,7 +132,9 @@ function bindNavigation(root) {
     const blocks = [...root.querySelectorAll('[data-question-block]')];
 
     if (blocks.length === 0) {
-        return;
+        return {
+            url: () => window.location.href,
+        };
     }
 
     const counter = document.querySelector('[data-exam-counter]');
@@ -97,7 +172,13 @@ function bindNavigation(root) {
         prevButton?.toggleAttribute('disabled', current === 0);
         nextButton?.toggleAttribute('disabled', current === blocks.length - 1);
 
-        window.history.replaceState(null, '', `#q${position}`);
+        /*
+         * State history DIPERTAHANKAN, bukan di-null-kan. `back-guard.js`
+         * menaruh penanda `examBackGuard` di state entry-nya; kalau
+         * `replaceState(null, ...)` menghapusnya, setiap reload akan
+         * menambah entry penjaga baru dan tombol Back menumpuk history.
+         */
+        window.history.replaceState(window.history.state, '', `#q${position}`);
     }
 
     function step(offset) {
@@ -120,6 +201,28 @@ function bindNavigation(root) {
     });
 
     show(readInitialPosition(blocks));
+
+    return {
+        /**
+         * URL soal yang SEDANG tampil.
+         *
+         * Dipakai penjaga tombol Back (`back-guard.js`) ketika ia harus
+         * menambah entry history baru. Entry lama bisa menyimpan hash
+         * soal yang berbeda, jadi `window.location.href` saja tidak
+         * cukup -- reload setelah Back akan mendarat di soal yang salah.
+         *
+         * @returns {string}
+         */
+        url() {
+            const position = Number(blocks[current]?.dataset.position);
+
+            if (!Number.isFinite(position)) {
+                return window.location.href;
+            }
+
+            return `${window.location.pathname}${window.location.search}#q${position}`;
+        },
+    };
 }
 
 /* ------------------------------------------------------------------ */
@@ -252,6 +355,8 @@ function bindSubmit({ config, autosave, onFinished }) {
                 );
             }
 
+            clearDrafts(config.session_id);
+
             const envelope = await send(config.endpoints.submit, { method: 'POST' });
 
             closeModal(SUBMIT_MODAL_ID);
@@ -294,8 +399,10 @@ function init() {
 
     // Tanpa blok soal, navigasi tidak punya yang ditampilkan. Timer dan
     // kontrol ukuran teks tetap dipasang supaya halaman tetap hidup.
+    let navigation = null;
+
     if (room) {
-        bindNavigation(room);
+        navigation = bindNavigation(room);
     }
 
     bindTextSize();
@@ -323,6 +430,14 @@ function init() {
      */
     let beatNow = () => {};
     let autosave = null;
+    let backGuard = null;
+
+    /*
+     * `final` berarti sesi sudah tidak boleh dilanjutkan (submit berhasil,
+     * waktu habis, atau dikunci). Selama masih false, tombol Back ditahan
+     * di ruang ujian; setelah true, Back boleh membawa siswa keluar.
+     */
+    let final = false;
 
     /*
      * Guard dipasang lebih dulu, sebelum timer, karena blokir ringan
@@ -336,6 +451,59 @@ function init() {
      */
     const guard = installGuard({ config });
 
+    async function reportExit(payload) {
+        const flushed = await flushWithTimeout(autosave, 2500);
+        const drafts = snapshotDraftsFromAutosave(autosave);
+        if (!flushed && drafts.length > 0) {
+            saveDrafts(config.session_id, drafts);
+        } else {
+            clearDrafts(config.session_id);
+        }
+
+        try {
+            const envelope = await send(config.endpoints.exit, {
+                method: 'POST',
+                body: payload,
+            });
+
+            if (envelope?.action === 'locked' || envelope?.locked) {
+                redirectToLock({ lock_url: envelope.redirect || config.lock_url });
+                return envelope;
+            }
+
+            if (envelope?.action === 'expired' || envelope?.action === 'finished') {
+                stopEverything();
+                window.location.href = config.exams_url;
+                return envelope;
+            }
+
+            return envelope;
+        } catch (error) {
+            if (isLocked(error)) {
+                redirectToLock({ lock_url: error.payload?.redirect || config.lock_url });
+                return { action: 'locked', locked: true };
+            }
+
+            throw error;
+        }
+    }
+
+    async function reportExitDuration(violationId, durationMs) {
+        if (!violationId || durationMs === null || durationMs === undefined || !config.endpoints.exit_duration) {
+            return;
+        }
+
+        try {
+            const url = config.endpoints.exit_duration.replace('__VIOLATION_ID__', String(violationId));
+            await send(url, {
+                method: 'PATCH',
+                body: { duration_ms: durationMs },
+            });
+        } catch {
+            // Abaikan
+        }
+    }
+
     /*
      * Gerbang layar penuh dipasang SETELAH guard: kalau peramban
      * menolak memaksa kembali ke layar penuh, siswa tidak boleh
@@ -343,9 +511,49 @@ function init() {
      * dicatat lewat `guard.record()` (satu antrean, satu throttle).
      * Di peramban tanpa fullscreen API (iPhone) modul ini senyap dan
      * ujian berjalan normal.
+     *
+     * Modul ini bisa langsung mengunci overlay saat gerbang dibuka,
+     * sehingga `onLockChange(true)` bisa terpanggil SEBELUM `autosave`
+     * dibuat di bawah. Itu tidak masalah: opsinya memakai `autosave?.`,
+     * dan kunci awal diterapkan sekali lagi tepat setelah
+     * `createAutosave()`.
      */
     const fullscreen = installFullscreenGuard({
-        onResumeDenied: () => guard?.record('fullscreen_exit'),
+        onExit: reportExit,
+        onReturn: ({ violationId, durationMs }) => reportExitDuration(violationId, durationMs),
+        onLocked: (result) => redirectToLock({ lock_url: result?.redirect || config.lock_url }),
+        onWarning: (result) => {
+            Toast.warning(
+                result?.message ?? 'Jangan keluar dari layar penuh. Jika terulang, sesi akan dihentikan.',
+                'Peringatan',
+            );
+        },
+        // Peristiwa keluarnya sudah dilaporkan lewat endpoint `exit`;
+        // jangan mencatat `fullscreen_exit` generik lagi di sini.
+        onResumeDenied: () => {},
+        /*
+         * Tombol "Putar ke Portrait" bisa ditolak perangkat (OEM yang
+         * membatasi Screen Orientation API). Beri tahu siswa apa yang
+         * harus dilakukan alih-alih membiarkan tombol seolah tidak
+         * berfungsi -- batas jujur, bukan janji bahwa web bisa selalu
+         * memulihkan orientasi.
+         */
+        onOrientationDenied: () => {
+            Toast.warning(
+                'Perangkat tidak mengizinkan putar otomatis. Aktifkan auto-rotate lalu putar HP.',
+                'Tidak Bisa Memutar',
+            );
+        },
+        /*
+         * Selama gerbang layar penuh atau modal paksa kembali tampil,
+         * jawaban TIDAK BOLEH tersimpan. `pointer-events: none` dari CSS
+         * hanya memblokir tetikus: mengklik `<label>` pembungkus radio
+         * lewat keyboard, menekan Enter di textarea, atau memakai tombol
+         * panah tetap memicu `change`/`input` pada elemennya. Karena
+         * auto-save memasang listener LANGSUNG di elemen (bukan
+         * delegasi), hanya modul ini yang bisa menolaknya.
+         */
+        onLockChange: (locked) => autosave?.setLocked(locked),
     });
 
     const timer = createTimer(document.querySelector('[data-timer]'), {
@@ -363,6 +571,9 @@ function init() {
     timer.set(Number(config.remaining_seconds) || 0);
 
     function stopEverything() {
+        final = true;
+
+        backGuard?.stop();
         timer.stop();
         heartbeat.stop();
 
@@ -373,7 +584,28 @@ function init() {
          */
         guard?.stop();
         fullscreen?.stop();
+
+        /*
+         * `fullscreen.stop()` melepas overlay dan memanggil
+         * `onLockChange(false)`, tapi lepaskan juga di sini: kalau
+         * modul layar penuh tidak terpasang (iPhone / markup hilang),
+         * auto-save tetap tidak boleh dianggap terkunci setelah sesi
+         * ditutup.
+         */
+        autosave?.setLocked(false);
+
         lockControls();
+    }
+
+    function redirectToLock(config) {
+        stopEverything();
+        if (config?.lock_url) {
+            window.location.href = config.lock_url;
+            return;
+        }
+        if (config?.exams_url) {
+            window.location.href = config.exams_url;
+        }
     }
 
     const heartbeat = createHeartbeat({
@@ -402,10 +634,83 @@ function init() {
         },
     });
 
+    /*
+     * `fullscreen` memasang overlay kunci saat gerbang dibuka, dan itu
+     * terjadi SEBELUM `autosave` ada -- callback `onLockChange` saat itu
+     * tidak menemukan sasaran. Keadaan kunci dibaca ulang dari DOM di
+     * sini supaya auto-save tidak menerima ketikan/klik yang seharusnya
+     * ditolak selama gerbang masih terbuka.
+     */
+    if (document.body.classList.contains('exam-fullscreen-locked')) {
+        autosave.setLocked(true);
+    }
+
+    // Kembalikan draf yang gagal terkirim sebelum sesi terkunci.
+    if (typeof autosave.restoreDrafts === 'function') {
+        const drafts = readDrafts(config.session_id);
+        if (drafts.length > 0) {
+            try {
+                autosave.restoreDrafts(drafts);
+            } catch {
+                // Abaikan
+            }
+            clearDrafts(config.session_id);
+        }
+    } else {
+        clearDrafts(config.session_id);
+    }
+
+    /*
+     * Penjaga tombol Back (PRD § 2B: siswa tidak boleh meninggalkan
+     * ruang ujian). Dipasang setelah autosave siap supaya reload yang
+     * dipicu Back sempat menyelesaikan jawaban yang masih di-debounce.
+     *
+     * Urutan `onBlocked` tidak boleh diacak:
+     *   1. flush auto-save + simpan draf kalau gagal (pola yang sama
+     *      dengan `reportExit`);
+     *   2. kuras antrean pelanggaran;
+     *   3. MATIKAN guard & fullscreen SEBELUM reload. Reload membuat
+     *      peramban keluar dari layar penuh; tanpa stop, `fullscreen.js`
+     *      akan menganggapnya pelanggaran dan bisa mengunci siswa
+     *      padahal ia tetap berada di ujian (gerbang layar penuh muncul
+     *      lagi setelah reload);
+     *   4. reload -- server memvalidasi ulang sesi lewat `exam.active`.
+     */
+    backGuard = installBackGuard({
+        isActive: () => !final,
+        url: () => navigation?.url() ?? window.location.href,
+        onBlocked: async () => {
+            const flushed = await flushWithTimeout(autosave, 1500);
+            const drafts = snapshotDraftsFromAutosave(autosave);
+
+            if (!flushed && drafts.length > 0) {
+                saveDrafts(config.session_id, drafts);
+            } else {
+                clearDrafts(config.session_id);
+            }
+
+            guard?.flushNow();
+            guard?.stop();
+            fullscreen?.stop();
+            timer.stop();
+            heartbeat.stop();
+
+            window.location.reload();
+        },
+    });
+
     bindSubmit({
         config,
         autosave,
         onFinished: () => {
+            /*
+             * Sesi selesai: penjaga Back tidak boleh menahan siswa lagi.
+             * Tanpa ini, menekan Back tepat setelah submit bisa memicu
+             * reload ruang ujian sebelum redirect ke daftar ujian.
+             */
+            final = true;
+            backGuard?.stop();
+
             timer.stop();
 
             /*

@@ -108,6 +108,15 @@ janji di Windows.
   penuh otomatis dilewati tanpa peringatan — keputusan produk: mengizinkan
   ujian berjalan, karena siswa tidak bisa mengubah batasan perangkatnya.
   Watermark, deteksi pindah tab, dan blokir cetak tetap berjalan penuh.
+- **Android Chrome — layar macet landscape setelah fullscreen:** keluar lalu
+  masuk fullscreen sambil memutar perangkat bisa membuat Chrome/Android
+  mempertahankan orientasi landscape (WHATWG Fullscreen #202). `fullscreen.js`
+  melakukan auto-resync (`screen.orientation.unlock()`) setiap masuk/keluar
+  fullscreen. Bila masih macet, tombol **"Putar ke Portrait"** muncul di header
+  saat perangkat landscape; tombol ini meminta fullscreen (syarat `lock()`),
+  memaksa portrait sekali, lalu melepas lock lagi. Kalau perangkat menolak,
+  siswa diarahkan mengaktifkan auto-rotate dan memutar HP secara manual —
+  aplikasi tidak bisa menjamin pemulihan penuh pada semua OEM.
 - **Kamera HP merekam layar komputer lain:** tidak terdeteksi apa pun.
   Ini kewajiban pengawasan fisik — sesuaikan jumlah pengawas dengan
   ruangan.
@@ -118,8 +127,10 @@ janji di Windows.
 2. [ ] Registry § 3 sudah ditekan (`gpupdate /force` + cek DevTools F12).
 3. [ ] `Permissions-Policy: display-capture=(), fullscreen=(self)` muncul
       di tab Network (bisa dites dari DevTools panitia sebelum kunci).
-4. [ ] Gerbang "Masuk Layar Penuh" muncul saat masuk ruang ujian; Esc
-      memunculkan modal paksa kembali.
+4. [ ] Gerbang "Masuk Layar Penuh" muncul saat masuk ruang ujian **dan
+      area soal terkunci** (ter-blur, tidak bisa diklik); Esc tidak
+      membuka akses soal. Setelah masuk fullscreen lalu Esc, modal paksa
+      kembali muncul dan soal tetap terkunci sampai tombolnya ditekan.
 5. [ ] Ctrl+P tidak membuka dialog cetak; menu Cetak → halaman kosong.
 6. [ ] PrintScreen masih bisa (diharapkan!) — periksa `screenshot_attempt`
       muncul di laporan pelanggaran guru.

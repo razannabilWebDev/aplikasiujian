@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Enums\SessionStatus;
 use App\Enums\ViolationType;
 use App\Http\Requests\Report\GradeEssayRequest;
+use App\Http\Requests\Report\IssueReleaseTokenRequest;
+use App\Http\Requests\Report\RejectLockRequest;
 use App\Http\Requests\Report\ViolationReportRequest;
 use App\Models\Exam;
 use App\Models\ExamSession;
 use App\Models\StudentAnswer;
+use App\Services\ExamSessionService;
 use App\Services\ManualGradingService;
 use App\Services\ReportService;
 use App\Services\ViolationReportService;
@@ -18,6 +22,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -36,6 +41,7 @@ class ReportController extends Controller
         private readonly ReportService $reports,
         private readonly ManualGradingService $grading,
         private readonly ViolationReportService $violations,
+        private readonly ExamSessionService $sessions,
     ) {}
 
     /**
@@ -166,7 +172,14 @@ class ReportController extends Controller
             'answers as answers_total',
             'answers as answers_ungraded' => fn (Builder $query): Builder => $query->whereNull('is_correct'),
             'violations as violations_logged',
-            'violations as violations_counted' => fn (Builder $query): Builder => $query->whereIn('violation_type', ViolationType::countedValues()),
+            'violations as violations_counted' => fn (Builder $query): Builder => $query->where(function (Builder $q): void {
+                $q->where('counted', true)
+                    ->orWhere(fn (Builder $q2) => $q2->whereNull('counted')->whereIn('violation_type', ViolationType::countedValues()));
+            }),
+        ]);
+
+        $session->loadCount([
+            'releaseTokens as unused_release_tokens_count' => fn ($q) => $q->whereNull('used_at')->whereNull('revoked_at')->where('expires_at', '>', now()),
         ]);
 
         return view('reports.session', [
@@ -180,6 +193,48 @@ class ReportController extends Controller
             'petaPoin' => $petaPoin,
         ]);
     }
+
+    /**
+     * Keluarkan token pelepasan untuk sesi yang terkunci.
+     */
+    public function issueReleaseToken(IssueReleaseTokenRequest $request, ExamSession $session): RedirectResponse
+    {
+        $this->authorize('view', $session->exam);
+        abort_unless(Gate::allows('manageLock', $session), 403);
+
+        if (! $session->status->isLocked()) {
+            return back()->with('error', 'Sesi ini tidak terkunci.');
+        }
+
+        try {
+            $result = $this->sessions->issueReleaseToken($session, $request->user(), $request->validated('reason'));
+        } catch (DomainException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
+
+        return back()
+            ->with('release_token', $result['token'])
+            ->with('release_token_expires_at', $result['expires_at'])
+            ->with('status', 'Token pelepasan berhasil dibuat.');
+    }
+
+    /**
+     * Tolak membuka kunci dan nilai ulang sesi.
+     */
+    public function rejectLock(RejectLockRequest $request, ExamSession $session): RedirectResponse
+    {
+        $this->authorize('view', $session->exam);
+        abort_unless(Gate::allows('manageLock', $session), 403);
+
+        if (! $session->status->isLocked()) {
+            return back()->with('error', 'Sesi ini tidak terkunci.');
+        }
+
+        $this->sessions->rejectLock($session);
+
+        return back()->with('status', 'Sesi dihentikan dan dinilai dari jawaban yang tersimpan.');
+    }
+
 
     /**
      * Nilai manual satu jawaban uraian (sub-tahap 3C).

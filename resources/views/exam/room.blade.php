@@ -42,6 +42,26 @@
                     class="h-7 w-7 rounded text-base font-semibold text-white/70 transition-colors hover:bg-white/15 hover:text-white"
                     aria-label="Perbesar ukuran teks">A+</button>
         </div>
+
+        {{--
+          Pemulihan orientasi (quirk Chrome Android).
+
+          Keluar-masuk fullscreen kadang membuat Chrome mempertahankan
+          orientasi landscape meski HP dipegang portrait (WHATWG
+          Fullscreen #202). Tombol ini memaksa satu kali putaran ke
+          portrait lalu langsung melepas lock, jadi bukan penguncian
+          permanen. Disembunyikan lewat CSS dan hanya dimunculkan
+          `fullscreen.js` saat perangkat sentuh sedang landscape;
+          `screen.orientation.lock()` sendiri mensyaratkan fullscreen,
+          jadi klik dari luar fullscreen akan meminta fullscreen dulu.
+        --}}
+        <button type="button"
+                data-exam-orientation-fix
+                class="hidden items-center gap-1.5 rounded-md border border-white/20 bg-white/10 px-2.5 py-2 text-label font-semibold text-white/80 transition-colors hover:bg-white/15 hover:text-white"
+                aria-label="Putar tampilan kembali ke portrait">
+            <x-icon name="refresh" class="h-4 w-4" />
+            <span class="hidden sm:inline">Putar ke Portrait</span>
+        </button>
     </x-slot:textSizeControls>
 
     {{-- Timer. Nilai awal berasal dari server (`remainingSeconds()`) lalu
@@ -118,6 +138,23 @@
                 <span data-progress-doubtful-count>{{ $doubtful }}</span>
             </x-badge>
         @endif
+
+        {{-- Status simpan (DESIGN_SYSTEM.md § 30).
+             Teks ini cermin dari konfirmasi server: "Tersimpan" baru
+             muncul setelah `autosave.js` menerima balasan sukses, bukan
+             saat tombol diklik. Ditempatkan di baris progres, bukan di
+             dekat soal, supaya tidak menarik perhatian dari bacaan. --}}
+        <span class="ml-auto inline-flex items-center gap-1.5 text-caption text-secondary"
+              data-save-status>
+            <span class="spinner spinner-sm" data-save-spinner aria-hidden="true" hidden></span>
+            <span data-save-status-text>Tersimpan otomatis</span>
+        </span>
+
+        {{-- Pengumuman pembaca layar dipisah dari teks yang terlihat dan
+             di-throttle oleh `save-status.js`: ketikan uraian memicu
+             request tiap 500 ms, jadi mengumumkan setiap perubahan akan
+             menenggelamkan isi soal. --}}
+        <span class="sr-only" role="status" aria-live="polite" data-save-announcer></span>
     </div>
 
     {{--
@@ -149,6 +186,11 @@
             'heartbeat' => route('exam.heartbeat', $session),
             'violation' => route('exam.violation', $session),
             'submit' => route('exam.submit', $session),
+            'exit' => route('exam.exit', $session),
+            'exit_duration' => route('exam.exit.duration', [
+                'session' => $session,
+                'violation' => '__VIOLATION_ID__',
+            ]),
         ],
         'heartbeat_interval_ms' => 20000,
         'essay_debounce_ms' => 500,
@@ -172,6 +214,7 @@
         'total' => $total,
         'remaining_seconds' => $session->remainingSeconds(),
         'exams_url' => route('student.exams'),
+        'lock_url' => route('exam.locked', $session),
         'login_url' => route('login'),
     ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) !!}</script>
 
@@ -368,6 +411,31 @@
             </x-button>
         </div>
     </x-slot:navigation>
+
+    {{--
+      Blokir akses soal saat keluar dari layar penuh (celah ESC).
+      Muncul hanya saat fullscreen dilepaskan. Hanya tombol di dalamnya
+      yang bisa mengaktifkan kembali fullscreen.
+    --}}
+    <div id="exam-fullscreen-blocker"
+         class="exam-fullscreen-blocker hidden"
+         role="dialog"
+         aria-modal="true"
+         aria-labelledby="exam-fullscreen-blocker-title">
+        <div class="exam-fullscreen-blocker__content">
+            <h3 id="exam-fullscreen-blocker-title" class="text-h3 font-semibold text-white">
+                Kembali ke Layar Penuh
+            </h3>
+            <p class="mt-2 text-sm text-white/80">
+                Ujian harus tetap berada dalam mode layar penuh. Tekan tombol di bawah untuk kembali mengerjakan soal.
+            </p>
+            <div class="mt-6 flex justify-center">
+                <x-button variant="primary" data-exam-fullscreen-enter>
+                    Kembali ke Layar Penuh
+                </x-button>
+            </div>
+        </div>
+    </div>
 
     {{--
       Modal konfirmasi pengumpulan (PRD § 2A: "Tombol akhiri ujian dengan

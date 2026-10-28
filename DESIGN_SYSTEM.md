@@ -53,6 +53,20 @@ brand color.
 > **Agent rule:** Do not introduce another primary blue without a design
 > requirement.
 
+### Logo & Favicon
+
+-   The only brand mark is `public/images/EduLock-without-text.svg`
+    (mark without wordmark). Each layout renders it through
+    `resources/views/partials/head-icons.blade.php`; do not add a second
+    icon source.
+-   Browser tab / favicon: the same mark on a transparent background,
+    exported as `public/images/favicon-16.png`, `favicon-32.png`, and
+    `public/favicon.ico` (16/32/48).
+-   `public/images/apple-touch-icon.png` is 180x180 with a white
+    background because iOS renders transparency as black.
+-   When the logo changes, regenerate all icon sizes from the SVG; never
+    hand-draw a separate favicon.
+
 ## 2.2 Supporting Colors
 
 The design uses semantic colors for status and actions.
@@ -1064,7 +1078,60 @@ A page is considered migrated only when:
 
 ------------------------------------------------------------------------
 
-# 30. Important Source Notes
+# 30. Loading & Feedback
+
+Loading feedback exists to answer one question: **"did my click do
+something?"** It is a functional state, not decoration. It must never
+become the visual focus of the page.
+
+### Allowed patterns
+
+-   **Button busy state.** The submit button is disabled, keeps its
+    width, and its label becomes a verb + ellipsis
+    (`Menyimpan…`, `Membaca dokumen…`, `Menilai…`). The leading icon is
+    replaced by a spinner so the line height does not jump.
+-   **Inline wait placeholder.** For content fetched without a page
+    reload (e.g. opening an inline question form), reserve the space and
+    show a spinner + short text (`Memuat form…`) inside that space.
+-   **Quiet save status.** In the exam room, a small caption in the
+    progress row reflects server confirmation only:
+    `Tersimpan otomatis` → `Menyimpan…` → `Tersimpan`, and
+    `Gagal menyimpan — dicoba ulang otomatis` on failure.
+    `Tersimpan` must never appear before the server confirms.
+
+### Spinner
+
+-   Diameter 16px (12px inside the exam room progress row).
+-   `border-2` in `currentColor`, one segment transparent, 700ms linear
+    rotation. One class: `.spinner` (`resources/css/app.css`).
+-   Never place a spinner over question text, the timer, or the answer
+    options.
+
+### Rules
+
+-   No skeleton screens for tables, cards, or dashboards.
+-   No global top progress bar, page-transition animation, splash
+    overlay, or counting-up numbers.
+-   No fake percentage progress. Native full-page POST uploads cannot
+    report real upload progress; use an indeterminate spinner plus an
+    honest label instead.
+-   Do not animate anything inside the exam question area. Status text
+    changes are enough; the spinner stays in the progress row.
+-   Loading state must never hide or delay an error message. When the
+    request finishes, the label is restored or replaced by the real
+    result.
+-   Every waiting state needs `aria-busy` on the busy control; status
+    text uses `role="status"`. Announce only final states and throttle
+    announcements (typing an essay triggers a request every 500ms).
+
+### Reduced motion
+
+Under `prefers-reduced-motion: reduce`, spinners stop rotating and are
+rendered as a static muted ring. Text and disabled state still change.
+
+------------------------------------------------------------------------
+
+# 31. Important Source Notes
 
 The supplied Figma export contains visual screens for:
 

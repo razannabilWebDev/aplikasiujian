@@ -54,7 +54,7 @@
                          input-class="text-center font-mono text-lg uppercase tracking-[0.35em]" />
 
                 <div class="w-full">
-                    <x-button type="submit" class="w-full">Masuk Ruang Ujian</x-button>
+                    <x-button type="submit" class="w-full" data-loading-label="Memeriksa token…">Masuk Ruang Ujian</x-button>
                 </div>
             </form>
 
@@ -214,9 +214,16 @@
                                         </x-badge>
                                     @endif
 
-                                    <x-badge :variant="$item->status->isActive() ? 'info' : 'neutral'">
-                                        {{ $item->status->label() }}
-                                    </x-badge>
+                                    @if ($item->status->isLocked())
+                                        <x-badge variant="danger">{{ $item->status->label() }}</x-badge>
+                                        <x-button :href="route('exam.locked', $item)" variant="secondary" size="sm">
+                                            Buka Halaman Kunci
+                                        </x-button>
+                                    @else
+                                        <x-badge :variant="$item->status->isActive() ? 'info' : 'neutral'">
+                                            {{ $item->status->label() }}
+                                        </x-badge>
+                                    @endif
                                 </div>
                             </li>
                         @endforeach

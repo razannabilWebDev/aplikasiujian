@@ -41,6 +41,7 @@
 import Toast from '../toast';
 import { isTerminal, readConfig, reportRecoverable, reportTerminal, send } from './bridge';
 import { sleep, waitBefore } from './backoff';
+import { saveStatusView, shouldAnnounce } from './save-status';
 
 /**
  * Warna grid navigasi. HARUS sama persis dengan yang dirender
@@ -81,6 +82,20 @@ export function createAutosave(options) {
     const debounceMs = Number(config.essay_debounce_ms) || 500;
 
     /**
+     * Ruang ujian sedang terkunci (gerbang layar penuh atau modal paksa
+     * kembali tampil). Selama `true`, `change` dan `input` DIABAIKAN
+     * sepenuhnya -- bukan ditunda -- supaya jawaban yang tidak sengaja
+     * terbentuk saat siswa mengklik di belakang dialog tidak pernah
+     * sampai ke server.
+     *
+     * Sekadar `pointer-events: none` tidak cukup: mengaktifkan
+     * `<label>` pembungkus radio lewat keyboard, menekan tombol panah
+     * pada grup radio, dan menekan Enter di textarea tetap memicu event
+     * pada elemennya sendiri.
+     */
+    let locked = false;
+
+    /**
      * questionId -> Promise. Wujud nyata dari aturan (A): satu soal hanya
      * boleh punya satu request yang sedang berjalan.
      *
@@ -112,8 +127,42 @@ export function createAutosave(options) {
     /** @type {Map<number, {questionId: number, answer: string|null, isDoubtful: boolean}>} */
     const essayPending = new Map();
 
+    /**
+     * questionId -> payload terakhir yang BELUM dikonfirmasi server.
+     *
+     * Dipakai `snapshotDrafts()` saat sesi dikunci: kalau flush gagal,
+     * `room.js` menyimpannya di localStorage dan mengirim ulang setelah
+     * guru membuka kunci. Entri dihapus hanya setelah server menerima
+     * payload yang sama.
+     *
+     * @type {Map<number, {questionId: number, answer: string|null, isDoubtful: boolean, key: string}>}
+     */
+    const drafts = new Map();
+
     let closed = false;
     let lastFailureToast = 0;
+
+    /**
+     * Soal yang request-nya sedang berjalan. Dipakai indikator simpan
+     * (`[data-save-status]`), BUKAN untuk keputusan penyimpanan -- itu
+     * tetap milik `chains` dan `confirmed`.
+     */
+    const savingIds = new Set();
+
+    /** Hasil percobaan terakhir: 'saved' | 'failed' | null. */
+    let lastOutcome = null;
+
+    /** Apakah ada jawaban yang pernah dikonfirmasi server. */
+    let hasSaved = false;
+
+    /*
+     * Pengumuman pembaca layar dipisah dari teks yang terlihat: teks
+     * boleh berubah sesering request, tetapi `aria-live` hanya diisi
+     * pada keadaan final dan maksimal sekali per `ANNOUNCE_INTERVAL_MS`.
+     */
+    let lastStatusText = '';
+    let lastAnnouncedAt = 0;
+    let statusReady = false;
 
     /* ---------------------------------------------------------------- */
     /* Pembacaan DOM                                                    */
@@ -147,12 +196,74 @@ export function createAutosave(options) {
         return `${answer ?? ''}|${isDoubtful ? '1' : '0'}`;
     }
 
+    /**
+     * Cerminkan keadaan simpan ke baris progres (DESIGN_SYSTEM.md § 30).
+     *
+     * Teks yang terlihat mengikuti setiap perubahan; pengumuman pembaca
+     * layar hanya untuk keadaan final dan di-throttle. Keduanya dipisah
+     * karena mengetik uraian memicu satu request tiap 500 ms -- kalau
+     * `aria-live` ikut berubah setiap kali, siswa pengguna pembaca layar
+     * tidak akan pernah selesai mendengar soalnya.
+     */
+    function refreshSaveStatus() {
+        const view = saveStatusView({
+            saving: savingIds.size,
+            outcome: lastOutcome,
+            hasSaved,
+        });
+
+        const wrapper = document.querySelector('[data-save-status]');
+        const textEl = document.querySelector('[data-save-status-text]');
+        const spinner = document.querySelector('[data-save-spinner]');
+
+        if (textEl) {
+            textEl.textContent = view.text;
+        }
+
+        if (spinner) {
+            spinner.hidden = !view.busy;
+        }
+
+        if (wrapper) {
+            wrapper.classList.toggle('text-danger', view.tone === 'danger');
+            wrapper.classList.toggle('text-secondary', view.tone !== 'danger');
+        }
+
+        // Render pertama hanya menyiapkan keadaan; jangan mengumumkan
+        // "Tersimpan otomatis" tepat saat halaman dibuka.
+        if (!statusReady) {
+            statusReady = true;
+            lastStatusText = view.text;
+            lastAnnouncedAt = Date.now();
+
+            return;
+        }
+
+        const announcer = document.querySelector('[data-save-announcer]');
+
+        if (announcer && shouldAnnounce({
+            previousText: lastStatusText,
+            next: view,
+            now: Date.now(),
+            lastAnnouncedAt,
+        })) {
+            announcer.textContent = view.text;
+            lastAnnouncedAt = Date.now();
+        }
+
+        lastStatusText = view.text;
+    }
+
     function markSaving(questionId) {
         navOf(questionId)?.classList.add('exam-nav-saving');
+        savingIds.add(Number(questionId));
+        refreshSaveStatus();
     }
 
     function clearSaving(questionId) {
         navOf(questionId)?.classList.remove('exam-nav-saving');
+        savingIds.delete(Number(questionId));
+        refreshSaveStatus();
     }
 
     /**
@@ -211,6 +322,11 @@ export function createAutosave(options) {
     }
 
     function notifyFailure(error) {
+        // Status di baris progres harus sudah benar SEBELUM toast:
+        // "Gagal menyimpan" adalah keadaan final, bukan efek samping.
+        lastOutcome = 'failed';
+        refreshSaveStatus();
+
         const now = Date.now();
 
         if (now - lastFailureToast < FAILURE_TOAST_INTERVAL_MS) {
@@ -277,12 +393,17 @@ export function createAutosave(options) {
                  */
                 if (sequences.get(questionId) === sequence) {
                     applyServerState(questionId, envelope);
+                } else {
+                    // Balasan basi tidak boleh diterapkan, tetapi indikator
+                    // "Menyimpan…" untuk soal ini tetap harus dilepas --
+                    // kalau tidak, status bisa tertinggal selamanya.
+                    clearSaving(questionId);
                 }
 
                 return { ok: true };
             } catch (error) {
                 if (isTerminal(error)) {
-                    // 401/403/409: halaman ini sudah tidak berguna lagi.
+                    // 401/403/409/423: halaman ini sudah tidak berguna lagi.
                     reportTerminal(error);
                     closed = true;
                     onTerminal?.();
@@ -293,12 +414,16 @@ export function createAutosave(options) {
                 if (reportRecoverable(error)) {
                     // 422: jawabannya ditolak. Mengulangnya tidak akan
                     // mengubah apa pun -- jangan buang kuota rate limit.
+                    // Tandai gagal DULU supaya status tidak sempat
+                    // berkedip "Tersimpan" sebelum kembali ke "Gagal".
+                    lastOutcome = 'failed';
                     clearSaving(questionId);
 
                     return { ok: false, rejected: true };
                 }
 
                 if (!error.transient) {
+                    lastOutcome = 'failed';
                     clearSaving(questionId);
                     notifyFailure(error);
 
@@ -318,6 +443,7 @@ export function createAutosave(options) {
          * yang Dikonfirmasi server -- yang, karena tidak ada warna
          * optimistis, memang sudah benar sejak awal.
          */
+        lastOutcome = 'failed';
         clearSaving(questionId);
         notifyFailure();
 
@@ -349,6 +475,10 @@ export function createAutosave(options) {
             block.dataset.doubtful = String(doubtful);
         }
 
+        // Konfirmasi server = satu-satunya sumber "Tersimpan".
+        lastOutcome = 'saved';
+        hasSaved = true;
+
         clearSaving(questionId);
         paintNav(questionId, answered, doubtful);
         refreshProgress();
@@ -361,7 +491,10 @@ export function createAutosave(options) {
      */
     function queue(questionId, answer, isDoubtful) {
         const payload = { questionId, answer, isDoubtful };
+        const key = payloadKey(answer, isDoubtful);
         const previous = chains.get(questionId) ?? Promise.resolve({ ok: true });
+
+        drafts.set(questionId, { questionId, answer, isDoubtful, key });
 
         const next = previous
             // Kegagalan sebelumnya tidak boleh memblokir rantai: siswa
@@ -369,6 +502,18 @@ export function createAutosave(options) {
             // mengirimnya.
             .catch(() => ({ ok: false }))
             .then(() => attempt(questionId, payload));
+
+        next.then((result) => {
+            if (!result?.ok) {
+                return;
+            }
+
+            const current = drafts.get(questionId);
+
+            if (current?.key === key) {
+                drafts.delete(questionId);
+            }
+        });
 
         chains.set(questionId, next);
 
@@ -430,7 +575,7 @@ export function createAutosave(options) {
 
         block.querySelectorAll('[data-option] input[type="radio"]').forEach((input) => {
             input.addEventListener('change', () => {
-                if (!input.checked) {
+                if (locked || !input.checked) {
                     return;
                 }
 
@@ -449,6 +594,10 @@ export function createAutosave(options) {
         }
 
         checkbox.addEventListener('change', () => {
+            if (locked) {
+                return;
+            }
+
             const selected = block.querySelector('[data-option] input:checked');
 
             queueIfChanged(questionId, selected?.value ?? null, checkbox.checked);
@@ -464,12 +613,25 @@ export function createAutosave(options) {
         }
 
         const schedule = () => {
+            if (locked) {
+                return;
+            }
+
             window.clearTimeout(essayTimers.get(questionId));
+
+            const isDoubtful = readIsDoubtful(questionId);
 
             essayPending.set(questionId, {
                 questionId,
                 answer: textarea.value,
-                isDoubtful: readIsDoubtful(questionId),
+                isDoubtful,
+            });
+
+            drafts.set(questionId, {
+                questionId,
+                answer: textarea.value,
+                isDoubtful,
+                key: payloadKey(textarea.value, isDoubtful),
             });
 
             essayTimers.set(
@@ -488,7 +650,7 @@ export function createAutosave(options) {
          * bergantung pada siswa melakukan hal yang benar.
          */
         textarea.addEventListener('change', () => {
-            if (essayTimers.has(questionId)) {
+            if (locked || essayTimers.has(questionId)) {
                 flushEssay(questionId);
             }
         });
@@ -557,6 +719,7 @@ export function createAutosave(options) {
     }
 
     bindAll();
+    refreshSaveStatus();
 
     /*
      * `pagehide` dipakai, bukan `beforeunload`, karena `beforeunload`
@@ -610,6 +773,125 @@ export function createAutosave(options) {
 
         isClosed() {
             return closed;
+        },
+
+        /**
+         * Kunci/buka penulisan jawaban.
+         *
+         * Dipanggil `room.js` saat gerbang layar penuh tampil, saat modal
+         * paksa kembali tampil, dan saat siswa berhasil kembali ke layar
+         * penuh.
+         *
+         * Saat mengunci, ketikan uraian yang masih di-debounce DIBATALKAN
+         * tanpa dikirim dan dikembalikan ke draf lokal, bukan dibuang:
+         * kalau siswa mengetik lalu gerbang muncul (mis. karena keluar
+         * fullscreen), isi textarea tetap utuh dan akan terkirim lagi
+         * setelah siswa mengetik berikutnya atau menekan Kumpulkan.
+         *
+         * @param {boolean} value
+         */
+        setLocked(value) {
+            const next = Boolean(value);
+
+            if (next === locked) {
+                return;
+            }
+
+            locked = next;
+
+            if (!locked) {
+                return;
+            }
+
+            essayTimers.forEach((timer, questionId) => {
+                window.clearTimeout(timer);
+                essayTimers.delete(questionId);
+
+                const pending = essayPending.get(questionId);
+
+                if (!pending) {
+                    return;
+                }
+
+                // Draf sudah dibuat di `schedule()`; cukup pastikan
+                // nilainya yang terakhir, lalu lupakan antreannya.
+                drafts.set(questionId, {
+                    questionId,
+                    answer: pending.answer,
+                    isDoubtful: pending.isDoubtful,
+                    key: payloadKey(pending.answer, pending.isDoubtful),
+                });
+
+                essayPending.delete(questionId);
+            });
+        },
+
+        /**
+         * Payload yang belum dikonfirmasi server, untuk disimpan lokal
+         * sebelum sesi dikunci.
+         *
+         * @returns {Array<{questionId: number, answer: string|null, isDoubtful: boolean}>}
+         */
+        snapshotDrafts() {
+            return [...drafts.values()].map(({ questionId, answer, isDoubtful }) => ({
+                questionId,
+                answer,
+                isDoubtful,
+            }));
+        },
+
+        /**
+         * Kembalikan draf yang gagal terkirim SEBELUM sesi terkunci.
+         * Dipanggil sekali saat ruang ujian dimuat ulang setelah token
+         * pelepasan diterima.
+         *
+         * @param {Array<{questionId: number, answer: string|null, isDoubtful: boolean}>} entries
+         */
+        restoreDrafts(entries) {
+            if (!Array.isArray(entries)) {
+                return;
+            }
+
+            entries.forEach((entry) => {
+                const questionId = Number(entry?.questionId);
+
+                if (!Number.isFinite(questionId)) {
+                    return;
+                }
+
+                const block = blockOf(questionId);
+
+                if (!block) {
+                    return;
+                }
+
+                const answer = entry.answer ?? null;
+                const isDoubtful = Boolean(entry.isDoubtful);
+
+                const textarea = block.querySelector('[data-essay]');
+
+                if (textarea && typeof answer === 'string') {
+                    textarea.value = answer;
+                }
+
+                block.querySelectorAll('[data-option] input[type="radio"]').forEach((input) => {
+                    input.checked = answer !== null && input.value === answer;
+                });
+
+                const selected = block.querySelector('[data-option] input:checked');
+
+                if (selected) {
+                    paintOptionHighlight(block, selected.value);
+                }
+
+                const doubtful = block.querySelector('[data-doubtful]');
+
+                if (doubtful) {
+                    doubtful.checked = isDoubtful;
+                }
+
+                queue(questionId, answer, isDoubtful);
+            });
         },
     };
 }
