@@ -10,6 +10,7 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -55,6 +56,27 @@ class User extends Authenticatable
     public function exams(): HasMany
     {
         return $this->hasMany(Exam::class, 'created_by');
+    }
+
+    /**
+     * Mapel yang diampu guru ini (PRD § 4H "Guru Pengampu Mapel").
+     *
+     * Pivot `teacher_subjects` ditetapkan Admin — ia TIDAK menurunkan hak
+     * edit/hapus apa pun, hanya sumber "guru ini se-mapel dengan siapa" untuk
+     * fitur salin ujian (`ExamPolicy::duplicate`).
+     */
+    public function subjects(): BelongsToMany
+    {
+        return $this->belongsToMany(Subject::class, 'teacher_subjects', 'user_id', 'subject_id')
+            ->withTimestamps();
+    }
+
+    /**
+     * Apakah guru ini mengampu mapel tertentu.
+     */
+    public function teachesSubject(int $subjectId): bool
+    {
+        return $this->subjects()->whereKey($subjectId)->exists();
     }
 
     public function examSessions(): HasMany

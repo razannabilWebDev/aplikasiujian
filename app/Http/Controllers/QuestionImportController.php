@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\Question\ImportParseRequest;
 use App\Http\Requests\Question\ImportStoreRequest;
 use App\Models\Question;
+use App\Models\QuestionBatch;
 use App\Models\Subject;
 use App\Services\QuestionBankService;
 use App\Services\WordQuestionParser;
@@ -151,7 +152,7 @@ class QuestionImportController extends Controller
             return redirect()->route('questions.import');
         }
 
-        $created = 0;
+        $createdIds = [];
         $skippedImages = [];
 
         /*
@@ -184,7 +185,7 @@ class QuestionImportController extends Controller
             }
 
             $question = $this->questions->create($payload, (int) $request->user()->id);
-            $created++;
+            $createdIds[] = $question->id;
 
             // Gambar hasil ekstraksi Word sudah tersalin ke disk saat parse;
             // catat path-nya ke butir soal (service hanya menerima UploadedFile).
@@ -198,11 +199,31 @@ class QuestionImportController extends Controller
             Storage::disk('public')->delete($path);
         }
 
+        /*
+         * Grup impor (PRD § 2C/2D): satu proses simpan = satu baris
+         * `question_batches`. Batch dibuat SETELAH loop — bukan sebelum —
+         * supaya batch kosong tidak pernah tercipta saat semua butir
+         * dilewati di pratinjau; ID dikumpulkan dulu, lalu satu
+         * mass-update menempelkan semuanya ke grup.
+         */
+        $batchId = null;
+        if ($createdIds !== []) {
+            $batch = QuestionBatch::query()->create([
+                'subject_id' => (int) $data['subject_id'],
+                'created_by' => (int) $request->user()->id,
+                'source' => QuestionBatch::SOURCE_IMPORT,
+                'file_name' => (string) ($data['file_name'] ?? ''),
+            ]);
+
+            Question::query()->whereIn('id', $createdIds)->update(['batch_id' => $batch->id]);
+            $batchId = $batch->id;
+        }
+
         session()->forget(self::SESSION_KEY);
 
         return redirect()
             ->route('questions.index')
-            ->with('success', $created.' soal berhasil diimpor ke Bank Soal.');
+            ->with('success', count($createdIds).' soal berhasil diimpor ke Bank Soal.');
     }
 
     /**

@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Enums\UserRole;
 use App\Http\Requests\Subject\StoreSubjectRequest;
 use App\Http\Requests\Subject\UpdateSubjectRequest;
 use App\Models\Subject;
+use App\Models\User;
 use App\Services\SubjectService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -43,7 +45,9 @@ class SubjectController extends Controller
             // Jumlah soal & ujian per baris. Dipakai `withCount` (subselect
             // di SQL) supaya 15 baris tidak menembak 30 query `count()`
             // — dan angka itu juga menentukan boleh/tidaknya mapel dihapus.
-            ->withCount(['questions', 'exams'])
+            // `teachers_count` ikut: angka pengampu per mapel di kolom
+            // "Pengampu", tetap satu query (PRD § 4H).
+            ->withCount(['questions', 'exams', 'teachers'])
             ->orderBy('name')
             ->paginate(15)
             ->withQueryString();
@@ -134,6 +138,26 @@ class SubjectController extends Controller
      */
     private function form(?Subject $subject): View
     {
-        return view('subjects.form', ['subject' => $subject]);
+        /*
+         * Guru pengampu (PRD § 4H): daftar pilihan = guru AKTIF saja
+         * (guru nonaktif tidak boleh di-assign ulang), terurut nama supaya
+         * daftar checkbox stabil. Setelah validasi gagal, old() menang atas
+         * data tersimpan supaya centang yang barusan dipilih tidak hilang.
+         */
+        $teachers = User::query()
+            ->where('role', UserRole::Guru)
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name']);
+
+        $assignedTeacherIds = $subject === null
+            ? []
+            : $subject->teachers()->pluck('users.id')->all();
+
+        return view('subjects.form', [
+            'subject' => $subject,
+            'teachers' => $teachers,
+            'assignedTeacherIds' => $assignedTeacherIds,
+        ]);
     }
 }

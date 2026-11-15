@@ -264,7 +264,7 @@
                     <div class="mt-4 flex items-center gap-2">
                         <x-label name="{{ $dPath }}.points" required>Poin</x-label>
                         <input type="number" name="{{ $nPath }}[points]" min="1" max="100"
-                               value="{{ $qOld('points', 10) }}"
+                               value="{{ $qOld('points', $row['points'] ?? 10) }}"
                                @if ($pointsError) aria-invalid="true" aria-describedby="{{ $dPath }}-points-error" @endif
                                @class([
                                    'h-9 w-24 rounded-md border bg-neutral px-3 text-sm transition-colors focus:border-brand',

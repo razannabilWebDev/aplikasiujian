@@ -40,6 +40,13 @@ class ExamController extends Controller
         // form GET (x-input dan <select> merender nilainya lewat old()).
         $request->flash();
 
+        /*
+         * Daftar KELOLA: ujian milik guru ini saja (atau semuanya untuk
+         * admin). Ujian guru pengampu mapel yang sama tidak ada di sini —
+         * daftar itu hidup di halaman terpisah `shared()` (PRD § 4H), supaya
+         * "ujian saya" dan "ujian yang bisa saya salin" tidak bercampur di
+         * satu tabel.
+         */
         $exams = Exam::query()
             ->with('subject:id,name')
             // Badge kelas tujuan dirender per baris tabel daftar ujian.
@@ -76,6 +83,63 @@ class ExamController extends Controller
         return view('exams.index', [
             'exams' => $exams,
             'subjects' => Subject::query()->orderBy('name')->get(),
+            'classLabels' => $this->classTags->knownLabels(),
+        ]);
+    }
+
+    /**
+     * Ujian milik guru pengampu mapel yang sama (PRD § 4H) — pintu masuk
+     * fitur "Salin Ujian".
+     *
+     * Halaman TERPISAH dari daftar Kelola (lihat `index()`): guru tidak boleh
+     * mencampur "ujian saya" dengan "ujian rekan yang bisa saya salin", dan
+     * satu-satunya aksi di sini adalah Salin — edit/hapus/laporan ujian rekan
+     * tidak pernah tersedia dari mana pun.
+     *
+     * Route ini diberi middleware `role:guru` (admin & siswa ditolak 403):
+     * admin sudah melihat seluruh ujian di daftar Kelola, jadi halaman ini
+     * tidak punya arti baginya.
+     */
+    public function shared(Request $request): View
+    {
+        $user = $request->user();
+
+        // Flash agar helper old() mengembalikan nilai filter setelah submit.
+        $request->flash();
+
+        /*
+         * Mapel yang diampu diambil sekali per request. Dua kondisi ini
+         * TANPA guard `when`: `whereIn` dengan daftar kosong menghasilkan
+         * `where 0 = 1` — nol baris, dan itu tepat pesannya (belum di-assign
+         * sebagai pengampu apa pun = tidak ada yang bisa disalin). Kalau
+         * kedua kondisi dilewati saat daftar kosong, query menjadi tanpa
+         * batas dan guru melihat ujian SELURUH guru — kebocoran.
+         */
+        $taughtSubjectIds = $user->subjects()->pluck('subjects.id')->all();
+
+        $exams = Exam::query()
+            ->with('subject:id,name')
+            // Badge "dari: Nama Guru" dirender per baris.
+            ->with('creator:id,name')
+            // Badge kelas tujuan dirender per baris.
+            ->with('classTags')
+            ->withCount('questions')
+            ->whereIn('subject_id', $taughtSubjectIds)
+            ->where('created_by', '!=', $user->id)
+            ->when(
+                $request->filled('status'),
+                fn ($query) => $this->applyStatusFilter($query, (string) $request->query('status')),
+            )
+            ->when(
+                $request->filled('class'),
+                fn ($query) => $this->classTags->filterExams($query, $request->query('class')),
+            )
+            ->orderByDesc('start_time')
+            ->paginate(15)
+            ->withQueryString();
+
+        return view('exams.shared', [
+            'exams' => $exams,
             'classLabels' => $this->classTags->knownLabels(),
         ]);
     }
@@ -143,21 +207,72 @@ class ExamController extends Controller
     }
 
     /**
+     * Salin ujian (PRD § 4H "Sharing Ujian Se-Mapel").
+     *
+     * Guru pengampu mapel yang sama mendapat ujian miliknya sendiri dengan
+     * paket soal yang dirujuk bersama — tanpa mengimpor soal lagi. Salinan
+     * berjadwal masa lampau (status "Selesai", mustahil dimasuki siswa), jadi
+     * guru langsung dibawa ke halaman edit untuk mengatur jadwal baru.
+     */
+    public function duplicate(Request $request, Exam $exam): RedirectResponse
+    {
+        $this->authorize('duplicate', $exam);
+
+        // Ujian tanpa soal tidak punya apa pun untuk dirujuk — salinannya
+        // hanya menambah baris yang membingungkan. Ditolak dengan pesan,
+        // bukan 500 dari pivot kosong.
+        if ($exam->questions()->doesntExist()) {
+            return redirect()
+                ->route('exams.index')
+                ->with('warning', 'Ujian ini belum punya soal sehingga tidak bisa disalin.');
+        }
+
+        $copy = $this->exams->duplicate($exam, (int) $request->user()->id);
+
+        return redirect()
+            ->route('exams.edit', $copy)
+            ->with('success', 'Ujian berhasil disalin. Atur jadwal baru untuk mengaktifkannya.');
+    }
+
+    /**
      * Data bersama untuk form tambah/ubah.
      */
     private function form(?Exam $exam): View
     {
         $user = auth()->user();
 
+        /*
+         * Soal yang tampil di picker: milik guru ini PLUS soal guru pengampu
+         * mapel yang sama (PRD § 4H). Soal rekan hanya BISA DIPAKAI — tidak
+         * bisa diedit/dihapus dari Bank Soal (`QuestionPolicy` tetap
+         * kepemilikan), dan validasi `Store/UpdateExamRequest` tetap menagih
+         * "semua soal satu mapel dengan ujian" sehingga soal mapel lain
+         * mustahil lolos lewat kiriman rekayasa.
+         *
+         * Pivot kosong (belum ada penetapan admin) = perilaku lama persis:
+         * hanya soal milik sendiri.
+         */
+        $taughtSubjectIds = $user->isGuru()
+            ? $user->subjects()->pluck('subjects.id')->all()
+            : [];
+
         $questions = Question::query()
             ->with('subject:id,name')
+            // Nama pembuat soal untuk caption "dari: …" pada soal milik rekan.
+            ->with('creator:id,name')
             // Badge kelas ikut tampil di pemilih soal supaya guru bisa
             // memilih paket yang relevan. Tanpa eager load, 500 baris di
             // pemilih berarti 500 query tambahan.
             ->with('classTags')
             ->when(
                 $user->isGuru(),
-                fn ($query) => $query->where('created_by', $user->id),
+                fn ($query) => $query->where(function ($query) use ($user, $taughtSubjectIds): void {
+                    $query->where('created_by', $user->id);
+
+                    if ($taughtSubjectIds !== []) {
+                        $query->orWhereIn('subject_id', $taughtSubjectIds);
+                    }
+                }),
             )
             ->orderByDesc('id')
             ->limit(500)

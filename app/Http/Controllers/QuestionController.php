@@ -8,6 +8,7 @@ use App\Enums\QuestionType;
 use App\Http\Requests\Question\StoreQuestionRequest;
 use App\Http\Requests\Question\UpdateQuestionRequest;
 use App\Models\Question;
+use App\Models\QuestionBatch;
 use App\Models\Subject;
 use App\Services\ClassTagService;
 use App\Services\QuestionBankService;
@@ -86,15 +87,29 @@ class QuestionController extends Controller
 
         /*
          * Semua soal untuk mapel di halaman ini dimuat dalam SATU query lalu
-         * dikelompokkan di PHP (bukan satu query per mapel). Badge kelas
-         * ikut eager-load supaya tidak ada query per baris — angka ini
-         * dikunci `QuestionClassTagTest`.
+         * dikelompokkan di PHP (bukan satu query per mapel). Badge kelas dan
+         * grup impornya ikut eager-load supaya tidak ada query per baris —
+         * angka ini dikunci `QuestionClassTagTest`.
          */
         $questionsBySubject = Question::query()
-            ->with('classTags')
+            ->with(['classTags', 'batch'])
             ->whereIn('subject_id', $subjectGroups->pluck('id'))
             ->tap($filter)
             ->orderBy('id')
+            ->get()
+            ->groupBy('subject_id');
+
+        /*
+         * Grup impor per mapel (PRD § 2C/2D) — header "folder import" di
+         * dalam panel. Diambil sekali per mapel dengan `withCount` berisi
+         * subselect `whereHas('exams')`: guard hapus grup di header
+         * (`QuestionBatchPolicy::delete` → `hasUsage()`) tidak menembak satu
+         * query `exists` per grup. Grup diurutkan terbaru dulu.
+         */
+        $batchesBySubject = QuestionBatch::query()
+            ->withCount(['questions as used_questions_count' => fn (Builder $query): Builder => $query->whereHas('exams')])
+            ->whereIn('subject_id', $subjectGroups->pluck('id'))
+            ->latestFirst()
             ->get()
             ->groupBy('subject_id');
 
@@ -113,6 +128,7 @@ class QuestionController extends Controller
         return view('questions.index', [
             'subjectGroups' => $subjectGroups,
             'questionsBySubject' => $questionsBySubject,
+            'batchesBySubject' => $batchesBySubject,
             'totalQuestions' => Question::query()->tap($filter)->count(),
             'subjects' => $subjects,
             'categories' => $categories,
@@ -234,6 +250,25 @@ class QuestionController extends Controller
         return redirect()
             ->route('questions.index')
             ->with('success', 'Soal dihapus.');
+    }
+
+    /**
+     * Hapus SATU GRUP impor sekaligus (PRD § 2C/2D).
+     *
+     * Policy `delete` menolak guru lain DAN grup yang masih berisi soal
+     * terpasang di ujian (403, sama seperti hapus mapel terpakai) — tombol
+     * di UI juga sudah disembunyikan `@can` untuk grup itu. Logika hapus
+     * hidup di service; di sini cukup otorisasi + delegasi.
+     */
+    public function destroyBatch(QuestionBatch $batch): RedirectResponse
+    {
+        $this->authorize('delete', $batch);
+
+        $this->questions->deleteBatch($batch);
+
+        return redirect()
+            ->route('questions.index')
+            ->with('success', 'Grup impor dihapus beserta seluruh soalnya.');
     }
 
     /**

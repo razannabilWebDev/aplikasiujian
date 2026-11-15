@@ -200,8 +200,8 @@
                 @else
                     <x-card title="Pilih Soal (Bank Soal)">
                         <p class="mb-4 text-sm text-secondary">
-                            Centang soal yang masuk ke ujian; poin per soal bisa diubah. Hanya soal
-                            @if ($user->isGuru()) milik Anda @endif dari bank soal yang tampil.
+                            Centang soal yang masuk ke ujian; poin per soal bisa diubah. Soal yang tampil:
+                            @if ($user->isGuru()) milik Anda dan guru pengampu mapel yang sama @endif dari bank soal.
                         </p>
 
                         {{-- Filter kelas: hanya menyaring tampilan, tidak mengubah
@@ -258,6 +258,14 @@
                                     </span>
                                     <span class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-secondary">
                                         <span>{{ $question->subject?->name }}</span>
+                                        {{-- Soal milik guru pengampu lain (PRD § 4H):
+                                             asalnya ditampilkan supaya guru tahu
+                                             soal ini bukan miliknya — ia hanya
+                                             bisa MEMAKAINYA di ujian, bukan
+                                             mengeditnya di Bank Soal. --}}
+                                        @if ($user->isGuru() && $question->created_by !== $user->id)
+                                            <span>· dari: {{ $question->creator?->name ?? '—' }}</span>
+                                        @endif
                                         @if ($question->category)
                                             <span>· {{ $question->category }}</span>
                                         @endif

@@ -330,6 +330,16 @@ Route::middleware('auth')->group(function (): void {
                 Route::get('import/preview', [QuestionImportController::class, 'preview'])->name('import.preview');
                 Route::post('import/preview', [QuestionImportController::class, 'store'])->name('import.store');
 
+                /*
+                 * Hapus satu grup impor sekaligus (PRD § 2C/2D). Literal
+                 * `batches` didaftarkan SEBELUM rute `{question}` mengikuti
+                 * konvensi `import/template` di atas — tanpa urutan ini URL
+                 * `/questions/batches/3` akan dicoba dipetakan ke `{question}`
+                 * dulu lalu gagal menemukan model.
+                 */
+                Route::delete('batches/{batch}', [QuestionController::class, 'destroyBatch'])
+                    ->name('batches.destroy');
+
                 Route::get('{question}/edit', [QuestionController::class, 'edit'])->name('edit');
                 Route::get('{question}/inline-form', [QuestionController::class, 'inlineForm'])->name('inline-form');
                 Route::put('{question}', [QuestionController::class, 'update'])->name('update');
@@ -343,12 +353,31 @@ Route::middleware('auth')->group(function (): void {
              * jadwal/paket soalnya.
              */
             Route::prefix('exams')->name('exams.')->group(function (): void {
+                /*
+                 * "Salin Ujian" (PRD § 4H) — daftar ujian guru pengampu mapel
+                 * yang sama, pintu satu-satunya untuk aksi salin. Literal
+                 * `shared` didaftarkan SEBELUM rute `{exam}` mengikuti
+                 * konvensi `questions/import/template` di atas. Middleware
+                 * `role:guru`: admin sudah melihat semuanya di daftar Kelola,
+                 * siswa tidak pernah sampai ke area ini.
+                 */
+                Route::get('shared', [ExamController::class, 'shared'])
+                    ->middleware('role:guru')
+                    ->name('shared');
+
                 Route::get('/', [ExamController::class, 'index'])->name('index');
                 Route::get('create', [ExamController::class, 'create'])->name('create');
                 Route::post('/', [ExamController::class, 'store'])->name('store');
                 Route::get('{exam}/edit', [ExamController::class, 'edit'])->name('edit');
                 Route::put('{exam}', [ExamController::class, 'update'])->name('update');
                 Route::delete('{exam}', [ExamController::class, 'destroy'])->name('destroy');
+                /*
+                 * Salin ujian (PRD § 4H) — guru se-mapel mendapat ujian milik
+                 * sendiri dengan paket soal yang dirujuk bersama. POST, bukan
+                 * GET: aksi ini menulis data (baris exams + pivot), jadi
+                 * tidak boleh bisa dipicu lewat tautan/pratamu prarasa.
+                 */
+                Route::post('{exam}/duplicate', [ExamController::class, 'duplicate'])->name('duplicate');
             });
 
             /*

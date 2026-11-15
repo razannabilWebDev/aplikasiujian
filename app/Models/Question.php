@@ -10,11 +10,13 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 #[Fillable([
     'subject_id',
+    'batch_id',
     'created_by',
     'type',
     'text',
@@ -65,6 +67,25 @@ class Question extends Model
     public function subject(): BelongsTo
     {
         return $this->belongsTo(Subject::class);
+    }
+
+    /**
+     * Grup impor tempat soal ini berasal (PRD § 2C/2D). Null = dibuat manual
+     * atau data sebelum fitur grup impor — ditampilkan di grup "Soal dibuat
+     * manual".
+     */
+    public function batch(): BelongsTo
+    {
+        return $this->belongsTo(QuestionBatch::class, 'batch_id');
+    }
+
+    /**
+     * Ujian yang memakai soal ini — dipakai guard penghapusan grup
+     * (`QuestionBatch::hasUsage()`, `QuestionBatchPolicy::delete`).
+     */
+    public function exams(): BelongsToMany
+    {
+        return $this->belongsToMany(Exam::class, 'exam_questions');
     }
 
     /**

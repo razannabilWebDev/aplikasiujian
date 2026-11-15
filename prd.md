@@ -32,11 +32,14 @@
 *   **Ekstraksi Otomatis:** Fitur unggah file yang otomatis membaca teks, pilihan ganda, dan kunci jawaban.
 *   **Pratinjau Hasil:** Halaman *preview* bagi guru sebelum menyimpan data ke database.
 *   **Sanitasi Karakter:** Pembersihan kode/style tersembunyi bawaan Word agar tampilan rapi di website.
+*   **Grup Impor:** Setiap proses simpan dari pratinjau membungkus soal-soalnya dalam satu **grup impor** (tabel `question_batches`: mapel, pembuat, nama berkas asal). Di Bank Soal, grup ini tampil sebagai "folder import" di dalam panel mapel — nama berkas + waktu unggah + jumlah soal, dapat dilipat/buka, impor terbaru terbuka.
 
 **D. Bank Soal**
 *   **Manajemen Soal (CRUD):** Editor teks kaya (*Rich Text Editor*) untuk merombak butir soal secara manual.
 *   **Media & Rumus:** Dukungan untuk menyisipkan gambar (JPG/PNG) dan *equation editor* (rumus matematika).
 *   **Kategorisasi:** Fitur pencarian dan pengelompokan berdasarkan Mata Pelajaran, Kelas, atau Bab.
+*   **Grup "Soal dibuat manual":** Soal yang dibuat satu-satu (bukan impor) berkumpul di grup khusus di bagian bawah panel mapel — termasuk seluruh data sebelum fitur grup impor.
+*   **Hapus Grup Utuh:** Guru dapat menghapus satu grup impor sekaligus (soft-delete seluruh soalnya + baris grupnya, dalam satu transaksi). Grup yang **minimal satu soalnya terpasang di ujian tidak boleh dihapus** — melindungi rekap nilai; aksinya khusus pemilik grup (atau admin).
 
 **E. Kelola Ujian**
 *   **Pengaturan Sesi Ujian:** Form pembuatan ujian (Nama, Deskripsi, Jadwal Mulai, Batas Akhir, Durasi dalam menit).
@@ -58,6 +61,8 @@
 ### Fase 4: Administrasi Sistem
 **H. Akun & Hak Akses**
 *   **Autentikasi & RBAC:** Sistem login aman dengan *Role-Based Access Control* (Admin, Guru, Siswa).
+*   **Guru Pengampu Mapel:** Admin menetapkan eksplisit guru-guru pengampu suatu mata pelajaran (relasi *many-to-many* `teacher_subjects` — satu guru boleh mengampu beberapa mapel, satu mapel boleh diampu beberapa guru).
+*   **Sharing Ujian Se-Mapel:** Guru dapat menyalin ujian milik guru pengampu lain pada mapel yang sama melalui **menu terpisah "Salin Ujian"** (daftar Kelola Ujian hanya memuat ujian milik guru sendiri). Tombol **Salin** membuat ujian miliknya sendiri — paket soal dirujuk bersama lewat `exam_questions` (tidak menggandakan data soal), token PIN dibuat baru, jadwal wajib diatur ulang (salinan berstatus *Selesai* sampai jadwal baru disimpan). Edit, hapus, rekap nilai, dan kunci sesi tetap eksklusif milik ujian asal.
 *   **Kelola Pengguna:** Dasbor admin untuk menambah, mengedit, atau me-reset kata sandi pengguna.
 *   **Ganti Kata Sandi & Pemulihan Akun:** Setiap pengguna bisa mengganti kata sandinya sendiri. Akun yang sandinya ditetapkan orang lain (hasil impor masal atau reset admin) **wajib** menggantinya sebelum halaman mana pun terbuka. Halaman "lupa kata sandi" menjelaskan jalur pemulihan resmi (wali kelas / admin) tanpa tautan email — kolom email tidak selalu terisi dan sistem tidak mengirim email.
 *   **Impor Masal:** Fitur unggah ribuan data akun siswa sekaligus menggunakan file Excel/CSV.
@@ -66,6 +71,7 @@
 
 ## 3. Struktur Database (Skema Inti)
 *   `users`: id, name, username/nis, email, password, role, timestamps
+*   `teacher_subjects`: user_id, subject_id (pivot guru pengampu mapel — relasi many-to-many)
 *   `subjects`: id, name, timestamps
 *   `questions`: id, subject_id, text, image, options_json, correct_answer, timestamps
 *   `exams`: id, title, subject_id, duration_minutes, start_time, end_time, token, random_questions, random_options, timestamps

@@ -9,6 +9,10 @@
   `SubjectCode::normalize()` (dipanggil Form Request + `SubjectService`), jadi
   kiriman yang-direkayasa lewat Inspect Element tetap dinormalisasi server dan
   `unique('subjects','code')` tidak bisa ditipu dengan huruf kecil.
+
+  Kartu "Guru Pengampu" (PRD § 4H): hanya mode UBAH yang menampilkannya —
+  mapel baru belum punya id untuk pivot, dan admin bisa menetapkan pengampu
+  tepat setelah mapel tersimpan.
 --}}
 @php
     $editing = isset($subject) && $subject !== null;
@@ -77,6 +81,40 @@
                     Mengubah nama atau kode tidak memengaruhi soal/ujian yang sudah memakai
                     mata pelajaran ini — keduanya tetap terhubung lewat id.
                 </p>
+            </x-card>
+        @endif
+
+        @if ($editing)
+            {{-- Guru pengampu (PRD § 4H). Checkbox bergaya persis
+                 class-picker (§ 17): label menonjol saat dicentang
+                 (has-checked), pilihan tidak bergantung warna saja. --}}
+            <x-card title="Guru Pengampu" class="mt-6">
+                @if ($teachers->isEmpty())
+                    <p class="rounded-md bg-warning/10 px-3 py-2 text-sm text-warning">
+                        Belum ada akun guru aktif. Tambahkan guru terlebih dulu di
+                        Manajemen Pengguna.
+                    </p>
+                @else
+                    <div class="flex flex-wrap gap-2">
+                        @foreach ($teachers as $teacher)
+                            <label class="flex cursor-pointer items-center gap-2 rounded-md border border-line bg-neutral px-3 py-2 text-sm transition-colors hover:bg-muted/60 has-checked:border-brand has-checked:bg-brand/5">
+                                <input type="checkbox"
+                                       name="teacher_ids[]"
+                                       value="{{ $teacher->id }}"
+                                       class="h-4 w-4 shrink-0 accent-brand"
+                                       @checked(in_array($teacher->id, $assignedTeacherIds, true))>
+                                <span>{{ $teacher->name }}</span>
+                            </label>
+                        @endforeach
+                    </div>
+                @endif
+                <p class="mt-4 text-caption text-secondary">
+                    Guru pengampu dapat memakai soal mapel ini di ujiannya dan menyalin ujian
+                    guru se-mapel lain. Hak mengubah soal/ujian rekan tetap milik pembuatnya.
+                </p>
+                @error('teacher_ids')
+                    <p class="mt-1.5 text-caption text-danger">{{ $message }}</p>
+                @enderror
             </x-card>
         @endif
 

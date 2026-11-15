@@ -1,5 +1,138 @@
 
 
+### 2026-11-15 - Grup Impor Bank Soal ("folder import" di dalam folder mapel)
+- **Masalah:** Soal hasil Import Word menumpuk tanpa keterlacakan — guru tidak tahu soal mana datang dari berkas yang mana, dan salah impor 50 butir harus dihapus satu per satu.
+- **Keputusan (disepakati via diskusi):** bentuk = **header grup yang bisa dilipat di dalam panel mapel** (bukan navigasi folder bertingkat yang menambah klik), soal non-impor = grup **"Soal dibuat manual"**, dan tersedia **hapus grup utuh dengan guard pemakaian**. Ketiganya dipilih lewat opsi yang direkomendasikan.
+- **Migration (`question_batches` + kolom `questions.batch_id`):** tabel grup (subject_id cascade, created_by nullOnDelete, `source` default `import`, `file_name`) + FK nullable `batch_id` `nullOnDelete` + index. **Tanpa backfill data**: soal lama & soal manual (`batch_id` null) otomatis masuk grup "manual". `nullOnDelete` dipilih (bukan cascade) karena penghapusan grup HANYA terjadi setelah soal-soalnya soft-delete dulu — FK menetral `batch_id` baris trashed sebagai jaring pengaman.
+- **Model & policy:** `QuestionBatch` (const `SOURCE_IMPORT`, `label()` nama berkas + fallback, `hasUsage()` pola `Subject::hasUsage()` dengan atribut `used_questions_count` dari `withCount` — fallback WAJIB query, bukan `?? 0`, scope `latestFirst`), relasi `Question::batch()` + `Question::exams()` (pivot `exam_questions`), `QuestionBatchPolicy::delete` = admin/pemilik **DAN** tidak ada satu pun soalnya yang terpasang ujian — preseden `SubjectPolicy::delete`. Policy didaftarkan eksplisit di `AppServiceProvider` (proyek ini tidak memakai auto-discovery).
+- **Import (`QuestionImportController::store`):** ID soal yang tersimpan dikumpulkan dulu; batch dibuat SETELAH loop (hanya kalau ada soal) lalu satu mass-update `batch_id` — batch kosong tidak pernah tercipta saat semua butir dilewati.
+- **Controller (`QuestionController`):** `index()` eager load `batch` + membangun `$batchesBySubject` per mapel (`withCount(['questions as used_questions_count' => whereHas('exams')])` — guard di header tanpa query per grup; `latestFirst`). Method baru `destroyBatch()` — authorize lalu delegasi service (preseden `SubjectController::destroy`).
+- **Service (`QuestionBankService`):** `create()` diberi parameter `?int $batchId`; `deleteBatch()` = guard `hasUsage` lagi (defense in depth) + transaksi (soft-delete soal lalu hapus baris grup — mati di tengah tidak meninggalkan grup yatim). Ditolaknya lewat policy berupa 403, konsisten dengan hapus mapel terpakai.
+- **Route:** `DELETE questions/batches/{batch}` (`questions.batches.destroy`) didaftarkan SEBELUM rute `{question}` (konvensi literal-dulu).
+- **View (`questions/index`):** di dalam panel mapel, soal dikelompokkan per batch — header `<details>/<summary>` native (lipat/buka tanpa JS; grup teratas/impor terbaru terbuka), ikon `file-word`/`edit`, label nama berkas + waktu + jumlah soal TERFILTER di grup; grup hanya dirender bila punya soal terfilter; grup `batch_id` null = "Soal dibuat manual" di paling bawah; nomor urut soal berlanjut antar grup; kartu soal memakai partial `question-summary` yang sama (edit inline & AJAX & "Simpan Semua" tidak berubah — tombol tetap SATU per panel). Tombol hapus grup dengan `@can('delete', $batch)` + `data-confirm`; klik tombol di dalam `<summary>` dijaga handler JS (`preventDefault` + `stopPropagation` + confirm manual) supaya tidak ikut melipat grup dan tidak dobel konfirmasi. Grup tanpa tombol hapus: grup manual (bukan entitas batch).
+- **Tidak berubah:** filter kata kunci/kategori/kelas, angka baris mapel (`withCount` yang dikunci tes lama tetap konsisten dengan isi panel), picker soal di form ujian, alur parse/pratinjau import, dan seluruh alur ujian siswa.
+- **Dokumentasi:** `prd.md` § 2C (Grup Impor) & § 2D (grup manual + hapus grup utuh) diperbarui.
+
+**Berkas**
+
+**Baru:**
+`database/migrations/2026_11_15_000001_create_question_batches_table.php`,
+`app/Models/QuestionBatch.php`,
+`app/Policies/QuestionBatchPolicy.php`,
+`tests/Feature/Question/QuestionBatchTest.php` (11 tes).
+
+**Diubah:**
+`app/Models/Question.php`,
+`app/Providers/AppServiceProvider.php`,
+`app/Services/QuestionBankService.php`,
+`app/Http/Controllers/QuestionImportController.php`,
+`app/Http/Controllers/QuestionController.php`,
+`routes/web.php`,
+`resources/views/questions/index.blade.php`,
+`resources/js/questions/index.js`,
+`prd.md`, `tasklist.md`.
+
+**Verifikasi**
+`php artisan test` penuh **584/584 hijau** (2453 assertion) — baseline 573 + 11 tes baru. `vendor/bin/pint` pada 10 berkas PHP yang diubah: lolos. Migration fitur ini (dan fitur "Guru Pengampu Mapel") menunggu `php artisan migrate` saat MySQL dev aktif.
+
+### 2026-11-15 - Bugfix Import Word: soal ber-paragraf multibaris (Shift+Enter) tidak terdeteksi sebagai soal baru
+- **Masalah (laporan uji coba pengguna):** dokumen uji coba 30 butir (`Soal_Bahasa_Indonesia_30_Butir.docx`) terbaca hanya 16, dan komposisinya kacau — teks soal berikutnya menempel ke butir sebelumnya, opsi/kunci/skor soal lain menempel ke butir yang salah, dan soal PG "berubah" campur uraian.
+- **Analisis (didokumentasikan agar tak diulang):** dokumen yang dilaporkan NORMAL — 30 penomoran literal "1."–"30.", opsi "A."–"D.", kunci & skor lengkap; `extractBlocks()` memproduksi 185 blok tanpa yang hilang. Akar bug di `matchQuestionStart()`: regex `'/^(\d{1,3})\s*([.)\]:]|[-–—])(\s*)(.*)$/u'` memakai `$` **tanpa flag /m** — `$` hanya cocok di akhir string dan `.` tidak melewati `\n`, sehingga paragraf soal ber-*soft line break* (Shift+Enter: "Bacalah pantun berikut!" + baris pantunnya DI DALAM paragraf yang sama — pola sangat umum dokumen soal Indonesia) GAGAL cocok dan tidak pernah dianggap soal baru. Semua soal yang "hilang" (7, 16–23, 25, 26–29) ber-kutipan multibaris; yang selamat semuanya paragraf satu-baris. Efek berantai: butir 14 menelan 36 opsi (milik soal 15–23), opsi D butir 15 menampung teks soal 26–29 utuh, kunci/skor tukar target. Tes lama & template baku tidak pernah menangkapnya karena template memakai break sebagai paragraf TERPISAH, bukan break di dalam paragraf soal.
+- **Perbaikan (`WordQuestionParser::matchQuestionStart`):** deteksi awal soal hanya melihat **baris pertama** blok (potong di `\n` pertama); sisa baris tetap milik blok dan ikut diserap sebagai teks soal — `absorbBlock`/`stripPrefix` memotong prefix dari awal blok sehingga penanda "7. " tetap terbuang benar. Dua pola di dalamnya (label eksplisit "Soal 1." dan nomor polos) sama-sama dijalankan pada baris pertama; guard "1.2 bukan nomor soal" tetap utuh. Nol perubahan skema/route/logika penilaian.
+- **Verifikasi langsung ke dokumen pelapor:** parser kembali membaca **30/30 butir** — soal 1–25 PG dengan opsi & kunci masing-masing (kunci soal 6 = C kembali benar, pantun soal 7 utuh), soal 26–30 uraian skor 8.
+- **Tes:** `QuestionImportTest` +1 regresi (`test_parser_mengenali_soal_berparagraf_multibaris_sebagai_soal_baru`) — docx dibangun dengan paragraf ber-Shift+Enter via helper baru `['run' => [...]]` pada `docxUpload()` (PhpWord `TextRun` + `addTextBreak()`, satu-satunya cara membuat pola ini di data-provider); asersi butir multibaris tetap butir tersendiri, semua barisnya ikut, dan kunci/skor butir lain tidak terkontaminasi.
+
+**Berkas**
+
+**Diubah:**
+`app/Services/WordQuestionParser.php`,
+`tests/Feature/Question/QuestionImportTest.php`,
+`tasklist.md`.
+
+**Verifikasi**
+`php artisan test` penuh **585/585 hijau** (2466 assertion) — baseline 584 + 1 tes regresi. `vendor/bin/pint` pada 2 berkas yang diubah: lolos.
+
+### 2026-11-15 - Import Word: skor/poin per soal di template dokumen (blok `Skor:`/`Poin:` + inline)
+- **Masalah:** Skor per soal sudah didukung penuh di sistem (Bank Soal `default_points` → pivot `exam_questions.points` → grading), tetapi di jalur import Word guru harus mengisi skor manual satu per satu di pratinjau (bawaan 10). Dokumen `.docx` tidak bisa membawa skor.
+- **Keputusan (disepakati via diskusi):** guru dapat menuliskan skor langsung di dokumen Word dengan label **`Skor`/`Poin` saja** (varian `Skor Soal`/`Poin Soal` setara). Label **`Nilai` sengaja ditolak** — kata itu terlalu sering muncul di kalimat biasa. Skor inline di dalam blok soal ikut didukung. Prioritas mengikuti kunci jawaban: **inline > global bernomor > global urut**; skor inline tidak menggeser daftar urut.
+- **Parser (`WordQuestionParser`):** alur `parse()` kini memetik baris skor PALING AWAL (`collectGlobalScores()`, sebelum `collectGlobalAnswerKeys()`) karena isi blok skor (`1. 10`) memakai pola nomor yang sama dengan awal soal — tanpa itu baris itu menjadi soal hantu. Bentuk diterima: inline `Skor: 25` (menempel soal berjalan bila masih ada soal berikutnya; di akhir dokumen = global), daftar bernomor `Skor: 1. 10, 2. 5` (→ nomor soal ASLI, aman nomor tidak berurutan), daftar urut `Skor: 10, 5` (→ soal yang belum punya skor), dan blok `SKOR`/`Poin Soal` berisi `1. 10`. `parseScorePayload()` meniru `parseAnswerKeyPayload()`: pasangan nomor–skor menuntut sisa teks tanpa huruf DAN tanpa angka (menolak "Skor: soal 1-10 mudah" dan "10 5 25" yang ambigu); daftar urut sengaja tidak menerima pemisah spasi. Setiap skor wajib **1–100** (selaras validasi `points` import/ujian); SATU entri tidak sah membuat seluruh baris diperlakukan teks biasa — tidak diambil sebagian, agar daftar urut tidak bergeser diam-diam. Output `parse()` bertambah `points: ?int`; segmentasi menandai `points` per butir, dan baris berlabel skor yang gagal diparse tetap teks **soal** (bukan lanjutan opsi terakhir).
+- **Template & UI:** `buildTemplate()` menambah butir panduan skor, contoh skor inline `Skor: 25` pada soal uraian 3 & 4, dan daftar bernomor `Skor: 1. 10, 2. 10, 5. 10, 6. 10` (template tetap round-trip valid). Pratinjau import: field "Poin" di-seed dari skor dokumen (`$row['points'] ?? 10`, sebelumnya hardcoded 10) dan tetap bisa diedit guru. Kartu panduan halaman unggah menambah butir "Skor per soal (opsional)".
+- **Backend simpan tidak diubah:** `ImportStoreRequest` (`questions.*.points` min:1 max:100 → `default_points`), controller, DB, route, dan logika grading semuanya sudah ada — nol perubahan skema/route/logika bisnis.
+- **Dokumentasi:** `skills/docx_question_import.md` — aturan skor (label, bentuk, 1–100, batasan spasi, prioritas, catatan pemetaan paling awal).
+- **Tes:** `tests/Feature/Question/QuestionImportTest.php` +7: skor bernomor ke nomor asli (non-sekuensial), daftar urut + label `Poin`, blok `SKOR` & skor inline (isi blok tidak menjadi soal hantu), inline menang atas global bernomor, skor tidak sah → baris jadi teks soal (tidak diambil sebagian), kalimat berlabel skor ("Skor maksimal ujian ini adalah 100.") tetap teks, dan pratinjau mengisi Poin dari skor dokumen (25 vs bawaan 10). Tes round-trip template baku diperluas dengan asersi poin per butir.
+
+**Berkas**
+
+**Diubah:**
+`app/Services/WordQuestionParser.php`,
+`resources/views/questions/import-preview.blade.php`,
+`resources/views/questions/import.blade.php`,
+`skills/docx_question_import.md`,
+`tests/Feature/Question/QuestionImportTest.php`,
+`tasklist.md`.
+
+**Verifikasi**
+`php artisan test` penuh **571/571 hijau** (2359 assertion) — baseline 564 + 7 tes baru. `vendor/bin/pint` pada 3 berkas PHP yang diubah: lolos.
+
+### 2026-11-15 - Menu "Salin Ujian" dipisah dari daftar Kelola Ujian
+- **Masalah (revisi atas fitur 2026-11-14):** Ujian milik guru se-mapel bercampur dengan ujian milik sendiri di satu daftar Kelola Ujian. Guru meminta pemisahan: ujian buatan guru lain harus masuk **menu khusus yang berbeda** dari menu ujian yang dia buat sendiri.
+- **Keputusan (disepakati via diskusi):** label menu baru **"Salin Ujian"** (ikon `copy` yang sudah ada — tidak ada ikon baru), ditempatkan di blok MANAJEMEN sidebar, khusus guru.
+- **Controller (`ExamController`):** `index()` kembali scope `created_by` saja (ujian rekan tidak lagi ikut; eager load `creator` dihapus karena tidak dipakai). Method baru `shared()` — query `whereIn('subject_id', mapel diampu)` + `where('created_by', '!=', user)` TANPA guard `when`: guard membuat query tanpa batas saat daftar pengampu kosong (guru akan melihat ujian SELURUH guru — kebocoran); `whereIn` daftar kosong = `where 0 = 1` = nol baris, tepat pesannya. Filter status & kelas dipakai ulang dari helper yang ada.
+- **Route:** `GET exams/shared` (`exams.shared`) didaftarkan SEBELUM rute `{exam}` (konvensi literal-sebelum-parameter di codebase ini) dengan middleware `role:guru` — admin 403 (dia sudah melihat semuanya di Kelola), siswa 403. `POST exams/{exam}/duplicate` tetap di tempatnya.
+- **View:** `exams/index` — badge "dari: Nama Guru" & tombol Salin dihapus, penghitung kembali "… yang Anda buat". View baru `exams/shared.blade.php` — tabel ujian rekan (kolom: Ujian + "dari: Nama", Jadwal, Durasi, Soal, Kelas, Status, Aksi Salin). Kolom Token SENGAJA tidak ada: token rekan bukan urusan penyalin, salinan selalu ber-token baru. Empty state menjelaskan daftar terisi setelah Admin menetapkan pengampu. Policy `duplicate` tetap diverifikasi per tombol.
+- **Sidebar:** entri "Salin Ujian" dalam `@role('guru')`. Active state dihitung berpasangan sesuai lesson yang terdokumentasi di file itu: `Kelola Ujian` menyala di `exams.*` **kecuali** `exams.shared`, entri baru hanya di `exams.shared` — mencegah dua menu menyala bersamaan.
+- **Tidak berubah:** `ExamPolicy::duplicate`, `ExamManagementService::duplicate`, alur salin (token baru, jadwal netral, pivot soal dirujuk bersama, class tags ikut), kunci `view`/`update`/`delete`/`manageLock`, dan seluruh alur ujian siswa.
+- **Dokumentasi:** `prd.md` § Fase 4.H diperbarui — sharing lewat menu terpisah "Salin Ujian", daftar Kelola hanya ujian sendiri.
+- **Tes:** `ExamSharingTest` 10 → 12: visibilitas dipindah ke `exams.shared` (guru se-mapel melihat + tombol salin; pemilik TIDAK melihat ujian sendiri di sana; guru non-se-mapel & tanpa penetapan kosong di kedua halaman), plus 2 tes baru admin & siswa 403 di `exams.shared`. Catatan: jumlah tes tereksekusi naik 564 → 573 antar hari karena kasus data-provider yang mengembang mengikuti tanggal — `--list-tests` menegaskan ~574; tidak ada tes yang hilang.
+
+**Berkas**
+
+**Baru:**
+`resources/views/exams/shared.blade.php`.
+
+**Diubah:**
+`app/Http/Controllers/ExamController.php`, `routes/web.php`,
+`resources/views/exams/index.blade.php`, `resources/views/partials/sidebar.blade.php`,
+`prd.md`, `tests/Feature/Exam/ExamSharingTest.php`, `tasklist.md`.
+
+**Verifikasi**
+`php artisan test` penuh **573/573 hijau** (2367 assertion). `vendor/bin/pint` pada 3 berkas PHP yang diubah: lolos. Migration `teacher_subjects` dari fitur sebelumnya masih menunggu `php artisan migrate` saat MySQL dev aktif.
+
+### 2026-11-14 - Sharing ujian antar guru se-mapel (Guru Pengampu Mapel)
+- **Masalah:** Skenario beberapa guru mengampu mapel yang sama — ujian buatan guru A tidak bisa dipakai guru B tanpa mengimpor soal lagi. RBAC lama berbasis kepemilikan `created_by` murni; komentar `QuestionPolicy` bahkan mencatat keputusan lama "tanpa pivot `teacher_subjects`".
+- **Keputusan (disepakati via diskusi):** (1) bentuk sharing = **SALIN ujian**, bukan pakai-bersama satu ujian — laporan nilai, kunci sesi, dan penghapusan tetap eksklusif milik ujian asal; (2) pengampu mapel ditetapkan **Admin secara eksplisit** lewat pivot baru; (3) Bank Soal tetap milik sendiri — soal rekan hanya **bisa dipakai** di picker form ujian, tidak tampil/diubah di halaman Bank Soal. `ExamPolicy::view` sengaja TIDAK dilonggarkan supaya `ReportController` (rekap nilai & pelanggaran) tidak ikut terbuka; salin bekerja lewat ability baru `duplicate` yang membaca data internal di service.
+- **DB:** migration baru `teacher_subjects` (pivot many-to-many `user_id`×`subject_id`, `unique` gabungan, cascadeOnDelete dua arah, index `subject_id`). Tidak ada perubahan skema tabel lama — soal dirujuk bersama lewat `exam_questions` yang sudah ada.
+- **Model:** `User::subjects()` + `User::teachesSubject()`; `Subject::teachers()`. Relasi hanya sumber "guru se-mapel", bukan hak kelola.
+- **Otorisasi:** `ExamPolicy::duplicate()` — admin, pemilik, atau guru se-mapel; daftar ID mapel diampu di-memo `once()` per request supaya `@can('duplicate')` per baris daftar ujian tetap satu query pivot. `update`/`delete`/`view`/`manageLock` tidak berubah.
+- **Service:** `ExamManagementService::duplicate()` — salin metadata + pivot soal utuh (position + points) + class tags (kosong = "semua kelas", jadi wajib ikut disalin, bukan dikosongkan); token baru via `generateUniqueToken()` (kolom `unique`); `created_by` = penyalin; **jadwal dinetralkan ke masa lampau** sehingga status efektif "Selesai" — salinan mustahil dimasuki siswa sebelum guru menyimpan jadwal baru (status ujian diturunkan dari jadwal, bukan kolom; tidak ada case Draft di enum — keputusan `ExamStatus`).
+- **Controller:** `ExamController::duplicate()` (guard ujian tanpa soal → redirect warning); `index()` memuat ujian se-mapel (`creator:id,name` di-eager-load untuk badge "dari: …"); `form()` memperluas picker soal ke guru se-mapel. Pivot kosong = perilaku lama persis (hanya milik sendiri).
+- **Validasi:** `Store/UpdateSubjectRequest` menerima `teacher_ids` (array, ≤50, `exists users`) + `after()` menolak ID bukan guru/nonaktif; `SubjectService::syncTeachers()` menyaring LAGI (defense in depth) dan `sync` pivot — `null` (field tak dikirim) tidak menyentuh pivot. Ujian baru memakai soal rekan lolos validasi `StoreExamRequest` yang sudah ada (soal satu mapel dengan ujian).
+- **UI:** daftar ujian: badge "dari: Nama Guru" + tombol ikon `copy` "Salin" (hanya ujian rekan, `data-confirm` generik); picker soal: caption "dari: Nama" untuk soal rekan; Manajemen Mapel: kartu "Guru Pengampu" (checkbox bergaya `class-picker` § 17, hanya mode ubah — mapel baru belum punya id pivot) + kolom "Pengampu" di daftar (angka via `withCount`, nol query tambahan). Ikon `copy` baru digambar inline gaya stroke 1.7 yang sama (§ 22, nol library).
+- **Dokumentasi:** `prd.md` § Fase 4.H diperbarui: Guru Pengampu Mapel + Sharing Ujian Se-Mapel, dan skema `teacher_subjects` ditambah ke daftar tabel.
+- **Tes:** `tests/Feature/Exam/ExamSharingTest.php` (10 tes: visibilitas daftar se-mapel & non-se-mapel & pivot kosong, alur salin lengkap [token baru, jadwal netral, pivot utuh, soal tidak digandakan, class tags ikut], salinan dijadwalkan ulang jadi milik penuh, 403 non-se-mapel, guard tanpa soal, rekap `view`/`update`/`delete` tetap terkunci, picker + pemakaian soal rekan) dan `tests/Feature/Subject/SubjectTeacherAssignmentTest.php` (6 tes: assign/release/many-to-many/field tak dikirim tidak melepas, form edit, ID siswa & guru nonaktif ditolak, pivot anti-duplikat, jumlah pengampu di daftar).
+
+**Berkas**
+
+**Baru:**
+`database/migrations/2026_11_14_000001_create_teacher_subjects_table.php`,
+`tests/Feature/Exam/ExamSharingTest.php`,
+`tests/Feature/Subject/SubjectTeacherAssignmentTest.php`.
+
+**Diubah:**
+`prd.md`, `app/Models/User.php`, `app/Models/Subject.php`,
+`app/Policies/ExamPolicy.php`, `app/Services/ExamManagementService.php`,
+`app/Services/SubjectService.php`, `app/Http/Controllers/ExamController.php`,
+`app/Http/Controllers/SubjectController.php`,
+`app/Http/Requests/Subject/StoreSubjectRequest.php`,
+`app/Http/Requests/Subject/UpdateSubjectRequest.php`, `routes/web.php`,
+`resources/views/components/icon.blade.php`,
+`resources/views/exams/index.blade.php`, `resources/views/exams/form.blade.php`,
+`resources/views/subjects/index.blade.php`, `resources/views/subjects/form.blade.php`,
+`tasklist.md`.
+
+**Verifikasi**
+`php artisan test` penuh **564/564 hijau** (2328 assertion) — baseline 548 + 16 tes baru. `vendor/bin/pint` pada 12 berkas PHP yang diubah: lolos. `php artisan migrate` menunggu MySQL dev yang sedang tidak menyala (service tidak terpasang saat sesi ini) — jalankan `php artisan migrate` saat DB aktif; tes otomatis memakai SQLite in-memory jadi tidak terpengaruh.
+
 ### 2026-10-26 - Ikon tab browser (favicon) dari mark EduLock
 - **Masalah:** `public/favicon.ico` berukuran 0 byte dan tidak ada `<link rel="icon">` di layout mana pun, sehingga tab browser menampilkan ikon default (bukan logo).
 - **Aset (dibuat sekali, bukan runtime):** mark `public/images/EduLock-without-text.svg` dirender 1024x1024 via Chrome headless (latar transparan), lalu di-crop ke kotak konten + padding 6% dan di-resample dengan GD menjadi `favicon-16.png`, `favicon-32.png`, `apple-touch-icon.png` (180x180, latar **putih** karena iOS merender transparan sebagai hitam), serta `public/favicon.ico` berisi PNG 16/32/48 (mengganti file 0 byte). Tidak ada library baru; GD sudah jadi requirement composer.

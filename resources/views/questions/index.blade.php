@@ -166,31 +166,134 @@
                                             Tidak ada soal yang cocok dengan filter di mapel ini.
                                         </p>
                                     @else
-                                        <ul class="space-y-3">
-                                            @foreach ($groupQuestions as $question)
-                                                <li class="rounded-md border border-line bg-neutral"
-                                                    data-question-item
-                                                    data-question-id="{{ $question->id }}">
-                                                    <div class="flex items-start gap-3 px-4 py-3">
-                                                        <span class="mt-0.5 w-6 shrink-0 text-caption font-semibold text-secondary">
-                                                            {{ $loop->iteration }}.
-                                                        </span>
-                                                        <div class="min-w-0 flex-1">
-                                                            @include('questions.partials.question-summary', [
-                                                                'question' => $question,
-                                                            ])
-                                                        </div>
-                                                    </div>
+                                        @php
+                                            /*
+                                             * "Folder import" di dalam folder mapel (PRD § 2C/2D):
+                                             * soal dikelompokkan per sesi impor, satu grup per
+                                             * baris `question_batches`. Hanya grup yang punya soal
+                                             * TERFILTER yang dirender — grup yang semua soalnya
+                                             * tersaring habis tidak perlu muncul kosong-kosong.
+                                             * Soal tanpa batch (dibuat satu-satu / data lama)
+                                             * berkumpul di grup "Soal dibuat manual" di paling
+                                             * bawah, mengikuti urutan bacanya: impor terbaru dulu.
+                                             */
+                                            $panelGroups = [];
 
-                                                    {{-- Tempat form cepat; diisi lazy oleh
-                                                         resources/js/questions/index.js. --}}
-                                                    <div id="question-inline-slot-{{ $question->id }}"
-                                                         data-inline-form-slot
-                                                         hidden
-                                                         class="border-t border-line px-4 py-4"></div>
-                                                </li>
+                                            foreach ($batchesBySubject->get($group->id, collect()) as $subjectBatch) {
+                                                $batchQuestions = $groupQuestions->filter(
+                                                    fn ($question) => (int) $question->batch_id === (int) $subjectBatch->id,
+                                                );
+
+                                                if ($batchQuestions->isNotEmpty()) {
+                                                    $panelGroups[] = ['batch' => $subjectBatch, 'questions' => $batchQuestions];
+                                                }
+                                            }
+
+                                            $manualQuestions = $groupQuestions->filter(
+                                                fn ($question) => $question->batch_id === null,
+                                            );
+
+                                            if ($manualQuestions->isNotEmpty()) {
+                                                $panelGroups[] = ['batch' => null, 'questions' => $manualQuestions];
+                                            }
+                                        @endphp
+
+                                        {{-- Nomor soal berlanjut MENYATAKAN grup (impor lama
+                                             ke bawah, manual ke paling bawah) supaya urutan
+                                             bacanya sama dengan sebelum ada grup. --}}
+                                        @php $questionNumber = 0; @endphp
+
+                                        <div class="space-y-3">
+                                            @foreach ($panelGroups as $panelGroup)
+                                                @php
+                                                    $panelBatch = $panelGroup['batch'];
+                                                    $batchQuestions = $panelGroup['questions'];
+                                                @endphp
+
+                                                {{--
+                                                    Grup impor: <details>/<summary> NATIVE, bukan
+                                                    accordion JS — lipat/buka tetap bekerja tanpa
+                                                    JavaScript. Grup paling atas (impor terbaru,
+                                                    atau grup manual bila satu-satunya) terbuka;
+                                                    sisanya terlipat.
+                                                --}}
+                                                <details class="group rounded-md border border-line bg-neutral"
+                                                         @if ($loop->first) open @endif>
+                                                    <summary class="flex cursor-pointer list-none flex-wrap items-center gap-2 rounded-md px-4 py-3 transition-colors hover:bg-muted/60 [&::-webkit-details-marker]:hidden">
+                                                        <x-icon name="chevron-right"
+                                                                class="h-4 w-4 shrink-0 text-secondary transition-transform group-open:rotate-90" />
+                                                        <x-icon name="{{ $panelBatch !== null ? 'file-word' : 'edit' }}"
+                                                                class="h-4 w-4 shrink-0 text-secondary" />
+                                                        <span class="min-w-0 flex-1 truncate text-label font-semibold">
+                                                            @if ($panelBatch !== null)
+                                                                {{ $panelBatch->label() }}
+                                                            @else
+                                                                Soal dibuat manual
+                                                            @endif
+                                                        </span>
+                                                        {{-- Jumlah soal TERFILTER di grup — bukan jumlah
+                                                             total grup, supaya selalu cocok dengan kartu
+                                                             yang benar-benar terlihat saat panel dibuka. --}}
+                                                        <span class="text-caption text-secondary">
+                                                            {{ $batchQuestions->count() }} soal
+                                                        </span>
+                                                        @if ($panelBatch !== null)
+                                                            <span class="text-caption text-secondary">
+                                                                · {{ $panelBatch->created_at->format('d M Y H:i') }}
+                                                            </span>
+
+                                                            {{-- Hapus grup utuh: hanya dirender bila policy
+                                                                 mengizinkan (pemilik/admin DAN tak ada satu
+                                                                 pun soalnya yang terpasang di ujian —
+                                                                 `QuestionBatchPolicy::delete`). --}}
+                                                            @can('delete', $panelBatch)
+                                                                <form method="POST"
+                                                                      action="{{ route('questions.batches.destroy', $panelBatch) }}"
+                                                                      class="ml-1">
+                                                                    @csrf
+                                                                    @method('DELETE')
+                                                                    <button type="button"
+                                                                            data-batch-delete
+                                                                            data-confirm="Hapus grup ini beserta seluruh {{ $batchQuestions->count() }} soalnya dari Bank Soal? Aksi ini tidak bisa dibatalkan."
+                                                                            class="flex h-8 w-8 items-center justify-center rounded-md text-secondary transition-colors hover:bg-muted hover:text-danger"
+                                                                            aria-label="Hapus grup impor beserta seluruh soalnya">
+                                                                        <x-icon name="trash" class="h-4 w-4" />
+                                                                    </button>
+                                                                </form>
+                                                            @endcan
+                                                        @endif
+                                                    </summary>
+
+                                                    <ul class="divide-y divide-line border-t border-line px-4 py-3">
+                                                        @foreach ($batchQuestions as $question)
+                                                            @php $questionNumber++; @endphp
+
+                                                            <li class="py-3"
+                                                                data-question-item
+                                                                data-question-id="{{ $question->id }}">
+                                                                <div class="flex items-start gap-3">
+                                                                    <span class="mt-0.5 w-6 shrink-0 text-caption font-semibold text-secondary">
+                                                                        {{ $questionNumber }}.
+                                                                    </span>
+                                                                    <div class="min-w-0 flex-1">
+                                                                        @include('questions.partials.question-summary', [
+                                                                            'question' => $question,
+                                                                        ])
+                                                                    </div>
+                                                                </div>
+
+                                                                {{-- Tempat form cepat; diisi lazy oleh
+                                                                     resources/js/questions/index.js. --}}
+                                                                <div id="question-inline-slot-{{ $question->id }}"
+                                                                     data-inline-form-slot
+                                                                     hidden
+                                                                     class="mt-3 border-t border-line pt-4"></div>
+                                                            </li>
+                                                        @endforeach
+                                                    </ul>
+                                                </details>
                                             @endforeach
-                                        </ul>
+                                        </div>
 
                                         <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
                                             <p class="max-w-xl text-caption text-secondary">

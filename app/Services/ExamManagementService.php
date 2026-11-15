@@ -16,7 +16,8 @@ use Carbon\Carbon;
  *  - pembuatan ujian + token PIN 6 karakter unik,
  *  - sinkronisasi pivot `exam_questions` (position + points),
  *  - penandaan kelas tujuan (`exam_classes`, PRD § 2D),
- *  - kunci jadwal/mapel/paket soal/kelas saat ujian sudah punya sesi siswa.
+ *  - kunci jadwal/mapel/paket soal/kelas saat ujian sudah punya sesi siswa,
+ *  - salin ujian antar guru se-mapel (PRD § 4H "Sharing Ujian Se-Mapel").
  */
 final class ExamManagementService
 {
@@ -165,6 +166,90 @@ final class ExamManagementService
         }
 
         $exam->questions()->sync($pivot);
+    }
+
+    /**
+     * Salin ujian milik guru pengampu mapel lain (PRD § 4H).
+     *
+     * Pembatasan disiplin salinan, semuanya dengan alasan keamanan:
+     *
+     *  - `created_by` = guru penyalin → ia langsung pemilik salinan
+     *    (`update`/`delete` lulus `ExamPolicy` untuk dirinya sendiri), dan
+     *    rekap nilai/kunci sesi ujian ASAL tidak bergeser sedikit pun.
+     *  - Token PIN dibuat baru lewat `generateUniqueToken()` — kolom ini
+     *    `unique`, dan membagikan token yang sama berarti siswa rekan bisa
+     *    masuk ke ujian yang salah.
+     *  - JADWAL DINETRALKAN ke masa lampau: status ujian diturunkan dari
+     *    jadwal (`ExamStatus::fromSchedule()`, bukan kolom tersimpan), jadi
+     *    menyalin jadwal ujian yang sedang berjalan akan membuat salinan
+     *    langsung "Berlangsung" dan bisa dimasuki siswa dengan token barunya
+     *    sebelum guru mengatur apa pun. Masa lampau = "Selesai" = tidak bisa
+     *    dimasuki & tidak tampil di daftar siswa; guru wajib menyimpan
+     *    jadwal baru lewat halaman edit (controller langsung mengarahkan ke
+     *    sana) untuk mengaktifkan salinan.
+     *  - Baris `exam_questions` disalin utuh (position + points). Soal TIDAK
+     *    digandakan: salinan menunjuk baris `questions` yang sama, persis
+     *    tujuan fitur ini — guru lain memakai soal tanpa mengimpor lagi.
+     *  - Penandaan kelas tujuan ikut disalin. Kosongkan justru berbahaya:
+     *    nol tag berarti "berlaku untuk semua kelas" (keputusan § 2D), jadi
+     *    salinan harus mulai dari pembatasan ujian asal.
+     *
+     * @return Exam salinan baru (sudah tersimpan)
+     */
+    public function duplicate(Exam $exam, int $forUserId): Exam
+    {
+        $copy = $exam->replicate(['token', 'created_by', 'status']);
+
+        $start = now()->subMinutes(10);
+        $end = now()->subMinutes(5);
+
+        $copy->created_by = $forUserId;
+        $copy->token = Exam::generateUniqueToken();
+        $copy->start_time = $start;
+        $copy->end_time = $end;
+        // Kolom `status` ikut dikunci ke turunan jadwal netral — bukan dari
+        // ujian asal, yang bisa basi (mis. asalnya "Berlangsung").
+        $copy->status = ExamStatus::fromSchedule($start, $end);
+
+        $copy->save();
+
+        $this->copyExamQuestions($exam, $copy);
+        $this->copyClassTags($exam, $copy);
+
+        return $copy;
+    }
+
+    /**
+     * Salin paket soal (pivot `exam_questions`) — position & points utuh.
+     */
+    private function copyExamQuestions(Exam $source, Exam $copy): void
+    {
+        $rows = $source->questionsPivot()
+            ->orderBy('position')
+            ->get(['question_id', 'position', 'points']);
+
+        foreach ($rows as $row) {
+            $copy->questionsPivot()->create([
+                'question_id' => $row->question_id,
+                'position' => $row->position,
+                'points' => $row->points,
+            ]);
+        }
+    }
+
+    /**
+     * Salin penandaan kelas tujuan. Nol tag pada ujian asal tetap disalin
+     * sebagai nol tag — maknanya "semua kelas" secara sengaja, bukan
+     * kelalaian salinan.
+     */
+    private function copyClassTags(Exam $source, Exam $copy): void
+    {
+        $source->loadMissing('classTags');
+
+        $this->classTags->syncExamClasses(
+            $copy,
+            $source->classTags->pluck('class_name')->all(),
+        );
     }
 
     private function nullableString(mixed $value): ?string

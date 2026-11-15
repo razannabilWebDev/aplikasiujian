@@ -106,9 +106,26 @@
                     <x-icon name="question" /> Bank Soal
                 </x-menu-link>
 
-                <x-menu-link :href="route('exams.index')" :active="request()->routeIs('exams.*')">
+                <x-menu-link :href="route('exams.index')" :active="request()->routeIs('exams.*') && ! request()->routeIs('exams.shared')">
                     <x-icon name="exam" /> Kelola Ujian
                 </x-menu-link>
+
+                {{--
+                  "Salin Ujian" (PRD § 4H) — khusus guru: daftar ujian guru
+                  pengampu mapel yang sama, pintu satu-satunya aksi salin.
+                  Admin tidak melihat entri ini karena dia sudah melihat
+                  seluruh ujian di Kelola Ujian.
+
+                  Active state dihitung berpasangan dengan entri di atas:
+                  `exams.*` milik Kelola Ujian SENGAJA mengecualikan
+                  `exams.shared`, sehingga tidak pernah ada dua entri
+                  menyala bersamaan — lesson yang sama dengan blok PENGAWASAN.
+                --}}
+                @role('guru')
+                    <x-menu-link :href="route('exams.shared')" :active="request()->routeIs('exams.shared')">
+                        <x-icon name="copy" /> Salin Ujian
+                    </x-menu-link>
+                @endrole
             @endrole
 
             {{-- Admin saja. Urutan mengikuti hierarki modul: referensi data

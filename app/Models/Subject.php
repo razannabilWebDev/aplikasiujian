@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
@@ -54,6 +55,20 @@ class Subject extends Model
     public function exams(): HasMany
     {
         return $this->hasMany(Exam::class);
+    }
+
+    /**
+     * Guru-guru pengampu mapel ini (PRD § 4H "Guru Pengampu Mapel").
+     *
+     * Sumber "guru se-mapel" untuk fitur salin ujian — TIDAK mengubah hak
+     * edit/hapus soal & ujian milik guru mana pun.
+     *
+     * @return BelongsToMany<User, $this>
+     */
+    public function teachers(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'teacher_subjects', 'subject_id', 'user_id')
+            ->withTimestamps();
     }
 
     /**

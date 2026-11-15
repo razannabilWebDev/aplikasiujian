@@ -7,9 +7,12 @@ namespace App\Services;
 use App\Enums\QuestionType;
 use App\Http\Requests\Question\StoreQuestionRequest;
 use App\Models\Question;
+use App\Models\QuestionBatch;
 use App\Support\HtmlSanitizer;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Logika bisnis Bank Soal (PRD § 2D) — Controller tetap tipis, aturan
@@ -22,12 +25,20 @@ final class QuestionBankService
     /**
      * Buat butir soal baru, termasuk menyimpan gambar dan merapikan HTML.
      *
+     * `$batchId` mengaitkan soal ke grup impor (PRD § 2C/2D). Null = soal
+     * dibuat manual satu-satu → tampil di grup "Soal dibuat manual".
+     *
      * @param  array<string, mixed>  $validated
      */
-    public function create(array $validated, int $creatorId, ?UploadedFile $image = null): Question
-    {
+    public function create(
+        array $validated,
+        int $creatorId,
+        ?UploadedFile $image = null,
+        ?int $batchId = null,
+    ): Question {
         $question = Question::query()->create([
             'subject_id' => (int) $validated['subject_id'],
+            'batch_id' => $batchId,
             'created_by' => $creatorId,
             'type' => (string) $validated['type'],
             'text' => HtmlSanitizer::sanitize((string) $validated['text']),
@@ -96,6 +107,33 @@ final class QuestionBankService
     public function delete(Question $question): void
     {
         $question->delete();
+    }
+
+    /**
+     * Hapus SATU GRUP impor sekaligus (PRD § 2C/2D).
+     *
+     * Guard pemakaian ada di `QuestionBatchPolicy::delete` (menolak 403 dan
+     * menyembunyikan tombol via `@can`) dan dijaga LAGI di sini (defense in
+     * depth): kalau ada soal yang terpasang di ujian di sela-sela dua
+     * permintaan, penghapusan massal batal — rekap nilai menunjuk
+     * `question_id` per jawaban siswa, tidak boleh hilang.
+     *
+     * Transaksi menutup celah nyata: soft-delete soal lama saja, lalu proses
+     * mati sebelum baris grup ikut hilang — grup kosong tanpa jejak. Dengan
+     * transaksi, keduanya naik atau tidak sama sekali.
+     */
+    public function deleteBatch(QuestionBatch $batch): void
+    {
+        if ($batch->hasUsage()) {
+            throw ValidationException::withMessages([
+                'batch' => 'Grup ini masih berisi soal yang terpasang di ujian, sehingga tidak bisa dihapus sekaligus.',
+            ]);
+        }
+
+        DB::transaction(function () use ($batch): void {
+            $batch->questions()->each(fn (Question $question) => $question->delete());
+            $batch->delete();
+        });
     }
 
     /**

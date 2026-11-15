@@ -8,9 +8,11 @@ use App\Contracts\BulkUserParser;
 use App\Models\Exam;
 use App\Models\ExamSession;
 use App\Models\Question;
+use App\Models\QuestionBatch;
 use App\Models\Subject;
 use App\Models\User;
 use App\Policies\ExamPolicy;
+use App\Policies\QuestionBatchPolicy;
 use App\Policies\QuestionPolicy;
 use App\Policies\SubjectPolicy;
 use App\Policies\UserPolicy;
@@ -133,6 +135,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Exam::class, ExamPolicy::class);
         Gate::policy(ExamSession::class, ExamPolicy::class);
         Gate::policy(Question::class, QuestionPolicy::class);
+        Gate::policy(QuestionBatch::class, QuestionBatchPolicy::class);
         Gate::policy(Subject::class, SubjectPolicy::class);
         Gate::policy(User::class, UserPolicy::class);
 

@@ -41,6 +41,27 @@ function bindBankSoal(root) {
             return;
         }
 
+        /*
+         * Hapus grup impor: tombolnya ada DI DALAM <summary>, dan klik di
+         * summary memicu toggle <details> sebagai default action.
+         * preventDefault + stopPropagation membuat klik itu HANYA menjalankan
+         * konfirmasi + submit form. Konfirmasi dijalankan manual di sini —
+         * listener global `data-confirm` (app.js) tidak akan tereksekusi
+         * karena propagasinya dihentikan di wadah ini.
+         */
+        const batchDelete = target.closest('[data-batch-delete]');
+
+        if (batchDelete instanceof HTMLButtonElement) {
+            event.preventDefault();
+            event.stopPropagation();
+
+            if (window.confirm(batchDelete.getAttribute('data-confirm') ?? '')) {
+                batchDelete.closest('form')?.submit();
+            }
+
+            return;
+        }
+
         const editLink = target.closest('[data-inline-edit]');
 
         if (editLink instanceof HTMLAnchorElement) {

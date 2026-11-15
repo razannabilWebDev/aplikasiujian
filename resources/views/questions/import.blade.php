@@ -142,12 +142,22 @@
                 <li class="flex gap-2">
                     <span class="font-medium text-brand-ink">6.</span>
                     <span>
+                        Skor per soal (opsional):
+                        <code class="rounded bg-muted px-1.5 py-0.5 text-primary">Skor: 25</code> di blok soal,
+                        atau daftar <code class="rounded bg-muted px-1.5 py-0.5 text-primary">Skor: 1. 10, 2. 5</code>
+                        / <code class="rounded bg-muted px-1.5 py-0.5 text-primary">Skor: 10, 5</code>
+                        di akhir dokumen. Nilai 1–100; tanpa skor memakai nilai bawaan 10.
+                    </span>
+                </li>
+                <li class="flex gap-2">
+                    <span class="font-medium text-brand-ink">7.</span>
+                    <span>
                         Tabel data dan gambar di dalam blok soal ikut tersimpan —
                         <b>gambar pertama</b> tiap soal yang dipakai.
                     </span>
                 </li>
                 <li class="flex gap-2">
-                    <span class="font-medium text-brand-ink">7.</span>
+                    <span class="font-medium text-brand-ink">8.</span>
                     Batas unggah: maksimal <b>100 soal</b> per berkas · berkas maksimal 5 MB
                 </li>
             </ul>

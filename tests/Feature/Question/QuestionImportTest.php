@@ -75,6 +75,19 @@ final class QuestionImportTest extends TestCase
         foreach ($lines as $line) {
             if (is_string($line)) {
                 $section->addText($line);
+            } elseif (isset($line['run']) && is_array($line['run'])) {
+                // Satu paragraf ber-Shift+Enter: teks + TextBreak di dalam
+                // TextRun yang SAMA — pola dokumen nyata ("Bacalah berikut!"
+                // lalu baris kutipan/pantun di paragraf yang sama).
+                $run = $section->addTextRun();
+
+                foreach ($line['run'] as $runIndex => $part) {
+                    $run->addText((string) $part);
+
+                    if ($runIndex < count($line['run']) - 1) {
+                        $run->addTextBreak();
+                    }
+                }
             } elseif (isset($line['list'])) {
                 // Butir daftar otomatis Word: nomor/huruf hanya ada di
                 // metadata numbering, tidak di teks paragraf.
@@ -286,6 +299,15 @@ final class QuestionImportTest extends TestCase
         $this->assertSame('Matahari', $questions[5]['options']['D']);
         $this->assertSame('D', $questions[5]['key']);
 
+        // Skor: soal 3 & 4 membawa skor inline ("Skor: 25"); sisanya dari
+        // daftar bernomor di akhir dokumen ("Skor: 1. 10, 2. 10, 5. 10, 6. 10").
+        $this->assertSame(10, $questions[0]['points']);
+        $this->assertSame(10, $questions[1]['points']);
+        $this->assertSame(25, $questions[2]['points']);
+        $this->assertSame(25, $questions[3]['points']);
+        $this->assertSame(10, $questions[4]['points']);
+        $this->assertSame(10, $questions[5]['points']);
+
         @unlink($path);
     }
 
@@ -313,6 +335,66 @@ final class QuestionImportTest extends TestCase
         $this->assertStringContainsString('fotosintesis', $questions[1]['text']);
         $this->assertSame([], $questions[1]['options']);
         $this->assertNull($questions[1]['key']);
+    }
+
+    public function test_parser_mengenali_soal_berparagraf_multibaris_sebagai_soal_baru(): void
+    {
+        /*
+         * Regresi kasus nyata: dokumen 30 butir terbaca hanya 16 karena
+         * paragraf soal ber-Shift+Enter ("Bacalah pantun berikut!" + baris
+         * pantunnya DI DALAM paragraf yang sama) gagal cocok dengan regex
+         * `matchQuestionStart()` yang memakai `$` tanpa flag /m — teks soal
+         * diserap butir sebelumnya, dan opsi/kunci/skornya menempel ke
+         * butir yang salah.
+         */
+        $questions = (new WordQuestionParser)->parse(
+            $this->docxUpload([
+                '1. Penulisan kata baku yang tepat adalah ....',
+                'A. Apotik',
+                'B. Apotek',
+                'C. Apotikh',
+                'D. Apoteek',
+                'Kunci Jawaban: B',
+                'Skor: 2',
+                ['run' => [
+                    '2. Bacalah pantun berikut!',
+                    'Jalan-jalan ke Kota Blitar,',
+                    'Jangan lupa membeli sukun.',
+                ]],
+                'A. 1 dan 2',
+                'B. 2 dan 3',
+                'C. 3 dan 4',
+                'D. 1 dan 4',
+                'Kunci Jawaban: A',
+                'Skor: 5',
+                '3. Jelaskan pesan yang terkandung dalam pantun di atas.',
+                'Skor: 10',
+            ])->getRealPath(),
+        );
+
+        $this->assertCount(3, $questions);
+
+        /*
+         * Butir ber-paragraf multibaris tetap butir TERSENDIRI, dan SEMUA
+         * barisnya ikut jadi teks soal.
+         */
+        $this->assertSame(2, $questions[1]['number']);
+        $this->assertStringContainsString('Bacalah pantun berikut!', $questions[1]['text']);
+        $this->assertStringContainsString('Jalan-jalan ke Kota Blitar,', $questions[1]['text']);
+        $this->assertStringContainsString('Jangan lupa membeli sukun.', $questions[1]['text']);
+        $this->assertSame(
+            ['A' => '1 dan 2', 'B' => '2 dan 3', 'C' => '3 dan 4', 'D' => '1 dan 4'],
+            $questions[1]['options'],
+        );
+        $this->assertSame('A', $questions[1]['key']);
+        $this->assertSame(5, $questions[1]['points']);
+
+        // Tidak ada kontaminasi: kunci/skor butir lain tetap miliknya sendiri.
+        $this->assertSame('B', $questions[0]['key']);
+        $this->assertSame(2, $questions[0]['points']);
+        $this->assertSame(QuestionType::Essay->value, $questions[2]['type']);
+        $this->assertNull($questions[2]['key']);
+        $this->assertSame(10, $questions[2]['points']);
     }
 
     public function test_parser_mempertahankan_penekanan_dan_menyaring_skrip(): void
@@ -525,6 +607,153 @@ final class QuestionImportTest extends TestCase
         $this->assertSame('B', $flat[0]['key']);
         $this->assertSame('A', $flat[1]['key']);
         $this->assertNull($flat[2]['key']);
+    }
+
+    // ----------------------------- skor/poin per soal -----------------------------
+
+    public function test_parser_memeta_skor_global_bernomor_ke_nomor_soal_asli(): void
+    {
+        $questions = (new WordQuestionParser)->parse(
+            $this->docxUpload([
+                '3. Soal tiga',
+                'A. Satu',
+                'B. Dua',
+                '7. Soal tujuh',
+                'A. Satu',
+                'B. Dua',
+                'Skor: 7. 15, 3. 10',
+            ])->getRealPath(),
+        );
+
+        $this->assertCount(2, $questions);
+
+        // Nomor tidak berurutan — pemetaan memakai nomor asli soal.
+        $this->assertSame(10, $questions[0]['points']);
+        $this->assertSame(15, $questions[1]['points']);
+    }
+
+    public function test_parser_menerima_skor_global_urut_dan_label_poin(): void
+    {
+        $questions = (new WordQuestionParser)->parse(
+            $this->docxUpload([
+                '1. Soal satu',
+                'A. Satu',
+                'B. Dua',
+                '2. Soal dua',
+                'A. Tiga',
+                'B. Empat',
+                '3. Soal tiga',
+                'Poin: 10, 20, 30',
+            ])->getRealPath(),
+        );
+
+        $this->assertCount(3, $questions);
+
+        // Daftar urut dipasang berurutan; label `Poin` setara `Skor`.
+        $this->assertSame(10, $questions[0]['points']);
+        $this->assertSame(20, $questions[1]['points']);
+        $this->assertSame(30, $questions[2]['points']);
+    }
+
+    public function test_parser_menerima_blok_skor_dan_skor_inline(): void
+    {
+        $block = (new WordQuestionParser)->parse(
+            $this->docxUpload([
+                '1. Soal satu',
+                'A. Satu',
+                'B. Dua',
+                '2. Soal dua',
+                'A. Tiga',
+                'B. Empat',
+                'SKOR',
+                '1. 10',
+                '2. 20',
+            ])->getRealPath(),
+        );
+
+        $this->assertCount(2, $block, 'Isi blok skor tidak boleh menjadi soal hantu.');
+        $this->assertSame(10, $block[0]['points']);
+        $this->assertSame(20, $block[1]['points']);
+
+        $inline = (new WordQuestionParser)->parse(
+            $this->docxUpload([
+                '1. Soal satu',
+                'A. Satu',
+                'B. Dua',
+                'Skor: 25',
+                '2. Soal dua',
+                'A. Tiga',
+                'B. Empat',
+            ])->getRealPath(),
+        );
+
+        $this->assertCount(2, $inline);
+
+        // Baris berlabel menempel pada soal yang sedang berjalan.
+        $this->assertSame(25, $inline[0]['points']);
+        $this->assertNull($inline[1]['points']);
+    }
+
+    public function test_parser_skor_inline_menang_atas_skor_global_bernomor(): void
+    {
+        $questions = (new WordQuestionParser)->parse(
+            $this->docxUpload([
+                '1. Soal satu',
+                'A. Satu',
+                'B. Dua',
+                'Skor: 5',
+                '2. Soal dua',
+                'A. Tiga',
+                'B. Empat',
+                'Skor: 1. 10, 2. 20',
+            ])->getRealPath(),
+        );
+
+        $this->assertCount(2, $questions);
+
+        // Skor eksplisit di blok soal menimpa skor global bernomor.
+        $this->assertSame(5, $questions[0]['points']);
+        $this->assertSame(20, $questions[1]['points']);
+    }
+
+    public function test_parser_skor_tidak_sah_diperlakukan_sebagai_teks(): void
+    {
+        $questions = (new WordQuestionParser)->parse(
+            $this->docxUpload([
+                '1. Soal satu',
+                'A. Satu',
+                'B. Dua',
+                '2. Soal dua',
+                'A. Tiga',
+                'B. Empat',
+                'Skor: 1. 10, 2. 150',
+            ])->getRealPath(),
+        );
+
+        $this->assertCount(2, $questions);
+
+        // Nilai di luar 1–100 membuat seluruh baris ditolak (tidak diambil
+        // sebagian — daftar urut tidak boleh bergeser diam-diam); barisnya
+        // tetap ada, menempel sebagai teks soal terakhir.
+        $this->assertNull($questions[0]['points']);
+        $this->assertNull($questions[1]['points']);
+        $this->assertStringContainsString('150', $questions[1]['text']);
+    }
+
+    public function test_parser_kalimat_berlabel_skor_biasa_tetap_teks(): void
+    {
+        $questions = (new WordQuestionParser)->parse(
+            $this->docxUpload([
+                '1. Soal satu',
+                'A. Satu',
+                'B. Dua',
+                'Skor maksimal ujian ini adalah 100.',
+            ])->getRealPath(),
+        );
+
+        $this->assertCount(1, $questions);
+        $this->assertNull($questions[0]['points']);
+        $this->assertStringContainsString('Skor maksimal', $questions[0]['text']);
     }
 
     // ----------------------------- daftar otomatis Word -----------------------------
@@ -928,6 +1157,32 @@ final class QuestionImportTest extends TestCase
         $this->assertStringContainsString('id="import-file-error"', $html);
         $this->assertStringContainsString('Berkas harus berformat .docx', $html);
         $this->assertNoDuplicateClassAttribute($html, 'halaman unggah import');
+    }
+
+    public function test_pratinjau_mengisi_poin_dari_skor_dokumen(): void
+    {
+        $this->parseAsGuru([
+            '1. Soal satu',
+            'A. Satu',
+            'B. Dua',
+            'Skor: 25',
+            '2. Soal dua',
+            'A. Tiga',
+            'B. Empat',
+        ]);
+
+        $html = $this->actingAs($this->guru)->get(route('questions.import.preview'))->getContent();
+
+        // Field Poin di pratinjau di-seed dari skor dokumen; butir tanpa
+        // skor gugur ke nilai bawaan 10.
+        $this->assertMatchesRegularExpression(
+            '/name="questions\[0\]\[points\]"[^>]*value="25"/',
+            $html,
+        );
+        $this->assertMatchesRegularExpression(
+            '/name="questions\[1\]\[points\]"[^>]*value="10"/',
+            $html,
+        );
     }
 
     public function test_pratinjau_menandai_teks_dan_poin_yang_kosong(): void

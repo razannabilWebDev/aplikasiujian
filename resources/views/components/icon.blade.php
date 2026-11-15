@@ -8,7 +8,7 @@
     | DESIGN_SYSTEM.md § 22 — tetap pakai SATU library (yaitu nol library),
     | dan kategori ikon yang dicantumkan di dokumen sudah lengkap di
     | sini: dasbor · ujian · monitoring · nilai · logout · upload · edit ·
-    | refresh · lock · warning · success · user · clock · file-word ·
+    | copy · refresh · lock · warning · success · user · clock · file-word ·
     | excel · pdf.
     |
     | Menambah ikon kedua library (Heroicons/Feather) tidak akan pernah
@@ -32,6 +32,7 @@
         'refresh' => '<path d="M20.5 12a8.5 8.5 0 1 1-2.5-6"/><path d="M20.5 4v5h-5"/>',
         'search' => '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>',
         'edit' => '<path d="M4 20h4L19 9a2.12 2.12 0 0 0-3-3L5 17v3Z"/><path d="m14.5 6.5 3 3"/>',
+        'copy' => '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
         'plus' => '<path d="M12 5v14M5 12h14"/>',
         'trash' => '<path d="M4 7h16M10 4h4M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/>',
         'filter' => '<path d="M3 5h18l-7 8v6l-4 2v-8z"/>',

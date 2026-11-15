@@ -16,6 +16,10 @@ use App\Models\User;
  * memakai `Gate::before()` blanket-true, melainkan ditangani eksplisit di
  * `owns()` supaya aturan pengaman (mis. "ujian yang sudah punya sesi siswa
  * tidak boleh dihapus") tidak ikut terlewat.
+ *
+ * Satu-satunya pengecualian adalah `duplicate()` (PRD § 4H): guru pengampu
+ * mapel yang sama boleh MENYALIN ujian rekan — bukan melihat laporan,
+ * mengubah, atau menghapusnya. Ia membentuk ujian baru miliknya sendiri.
  */
 class ExamPolicy
 {
@@ -112,5 +116,52 @@ class ExamPolicy
 
         return (int) $session->exam?->created_by === (int) $user->id;
     }
-}
 
+    /**
+     * Guru boleh MENYALIN ujian milik guru pengampu mapel yang sama
+     * (PRD § 4H "Sharing Ujian Se-Mapel").
+     *
+     * Ability ini sengaja TERPISAH dari `view`: `view` tetap kepemilikan
+     * penuh karena halaman yang memanggilnya (detail laporan nilai, dsb.)
+     * tidak boleh terbuka untuk rekan se-mapel — salinan dibuat lewat
+     * `ExamManagementService::duplicate()` yang membaca ujian asal secara
+     * internal, tanpa pernah membuka halaman laporan ujian asal.
+     *
+     * Yang TIDAK diberikan lewat ability ini: `update`, `delete`,
+     * `manageLock` — semuanya tetap kepemilikan `created_by` + admin.
+     *
+     * Pemilik ujian sendiri juga boleh menyalin (membuat variasi), dan admin
+     * boleh menyalin apa pun — keduanya konsisten dengan `owns()`.
+     */
+    public function duplicate(User $user, Exam $exam): bool
+    {
+        if ($user->isAdmin()) {
+            return true;
+        }
+
+        if (! $user->isGuru()) {
+            return false;
+        }
+
+        if ((int) $exam->created_by === (int) $user->id) {
+            return true;
+        }
+
+        return in_array((int) $exam->subject_id, $this->taughtSubjectIds($user), true);
+    }
+
+    /**
+     * ID mapel yang diampu guru ini, sekali query per request.
+     *
+     * `duplicate` dipanggil sekali per baris oleh `@can('duplicate', $exam)`
+     * di daftar ujian — tanpa memo, 15 baris menembak 15 query ke pivot.
+     * Policy di-resolve sekali per request oleh Gate, jadi `once()` di sini
+     * menjawab semua baris dengan satu query `teacher_subjects`.
+     *
+     * @return array<int, int>
+     */
+    private function taughtSubjectIds(User $user): array
+    {
+        return once(fn (): array => $user->subjects()->pluck('subjects.id')->all());
+    }
+}

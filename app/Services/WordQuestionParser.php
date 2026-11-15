@@ -41,8 +41,9 @@ use ZipArchive;
  *   1. Baca dokumen via PhpWord menjadi blok paragraf (teks + gambar).
  *   2. Deteksi penomoran soal dan opsi memakai regex yang toleran terhadap
  *      variasi penulisan umum (lihat `matchQuestionStart()`/`matchOptionStart()`).
- *   3. Petik baris "Kunci Jawaban: ..." (inline, global urut, global bernomor,
- *      blok `KUNCI JAWABAN`, atau penanda di baris opsi).
+ *   3. Petik baris "Skor: ..." (inline, global urut, global bernomor, atau
+ *      blok `SKOR`) dan baris "Kunci Jawaban: ..." (inline, global urut,
+ *      global bernomor, blok `KUNCI JAWABAN`, atau penanda di baris opsi).
  *   4. Sanitasi SELURUH teks hasil ekstraksi lewat `HtmlSanitizer::sanitize()`
  *      (tasklist 9.2) — strip_tags dengan whitelist ketat, atribut dibuang.
  *      Reader PhpWord meng-escape teks (`htmlspecialchars`); parser
@@ -74,6 +75,13 @@ final class WordQuestionParser
     private const OPTION_KEY_MARKER_PATTERN = '/\s*(?:\(\s*(?:kunci(?:\s*jawaban)?|jawaban(?:\s*benar)?)\s*\)|\[\s*(?:kunci(?:\s*jawaban)?|jawaban(?:\s*benar)?)\s*\]|[✓✔√*])\s*[.)]?\s*$/iu';
 
     /**
+     * Baris berlabel skor/poin: "Skor: 10", "Poin Soal: 1. 10, 2. 5".
+     * Grup pertama adalah isi setelah label. Label `Nilai` sengaja TIDAK
+     * diterima — kata itu terlalu sering muncul di kalimat biasa.
+     */
+    private const SCORE_LABEL_PATTERN = '/^(?:skor|poin)(?:\s*soal)?\s*[:.\-)]?\s*(.+)$/iu';
+
+    /**
      * Parse dokumen docx menjadi butir-butir soal siap pratinjau.
      *
      * @return list<array{
@@ -82,6 +90,7 @@ final class WordQuestionParser
      *     text: string,
      *     options: array<string, string>,
      *     key: string|null,
+     *     points: int|null,
      *     image_path: string|null,
      * }>
      */
@@ -90,18 +99,25 @@ final class WordQuestionParser
         $document = $this->loadDocument($docxPath);
         $blocks = $this->extractBlocks($document);
 
-        // 1) Baris kunci jawaban global ("Kunci Jawaban: B, C, ...") dipetik
-        //    dan dilepas dari alur paragraf. Kunci bernomor dipasangkan ke
-        //    nomor soal aslinya; daftar huruf dipasang urut ke soal yang
-        //    belum punya kunci sendiri.
-        [$keptBlocks, $globalKeys, $keysByNumber] = $this->collectGlobalAnswerKeys($blocks);
+        // 1) Baris skor global ("Skor: 1. 10, 2. 5") dipetik PALING AWAL.
+        //    Isi blok skor seperti "1. 10" memakai pola nomor yang sama dengan
+        //    awal soal — kalau tidak dipetik lebih dulu, baris itu sempat
+        //    terbaca sebagai soal hantu oleh kunci/segmentasi di bawahnya.
+        [$keptBlocks, $globalScores, $scoresByNumber] = $this->collectGlobalScores($blocks);
 
-        // 2) Segmentasi blok menjadi butir soal.
+        // 2) Baris kunci jawaban global ("Kunci Jawaban: B, C, ...") dipetik
+        //    dari sisa blok dan dilepas dari alur paragraf. Kunci bernomor
+        //    dipasangkan ke nomor soal aslinya; daftar huruf dipasang urut ke
+        //    soal yang belum punya kunci sendiri.
+        [$keptBlocks, $globalKeys, $keysByNumber] = $this->collectGlobalAnswerKeys($keptBlocks);
+
+        // 3) Segmentasi blok menjadi butir soal.
         $raw = $this->segment($keptBlocks);
 
-        // Rampungkan: nomor urut, kunci, tipe, sanitasi, gambar.
+        // Rampungkan: nomor urut, skor, kunci, tipe, sanitasi, gambar.
         $questions = [];
         $nextGlobalKey = 0;
+        $nextGlobalScore = 0;
 
         foreach ($raw as $index => $question) {
             $options = $this->finalizeOptions($question['options']);
@@ -126,6 +142,21 @@ final class WordQuestionParser
                 $nextGlobalKey++;
             }
 
+            /*
+             * Urutan prioritas skor (sama seperti kunci):
+             *   1. Skor di dalam blok soal ("Skor: 25").
+             *   2. Skor global bernomor ("Skor: 1. 10, 2. 5") → nomor asli.
+             *   3. Daftar skor urut ("Skor: 10, 5") → soal yang belum punya
+             *      skor, berurutan. Skor inline tidak menggeser daftar.
+             */
+            $points = $question['points']
+                ?? ($scoresByNumber[$question['source_number']] ?? null);
+
+            if ($points === null && isset($globalScores[$nextGlobalScore])) {
+                $points = $globalScores[$nextGlobalScore];
+                $nextGlobalScore++;
+            }
+
             $correctAnswer = $isMultipleChoice && $keyLetter !== null
                 && isset($options[$keyLetter])
                 ? $keyLetter
@@ -146,6 +177,7 @@ final class WordQuestionParser
                 'text' => $text,
                 'options' => $options,
                 'key' => $correctAnswer,
+                'points' => $points,
                 'image_path' => $imagePath,
             ];
         }
@@ -178,6 +210,7 @@ final class WordQuestionParser
         $section->addText('- Nomor soal: "1. Teks", "1) Teks", "1.Teks", "Soal 1.", "No. 1", atau "1 - Teks". Nomor tidak harus berurutan. Penanda nomor boleh berdiri sendiri di satu baris, teks soal menyusul di baris berikutnya.');
         $section->addText('- Opsi pilihan ganda: "A. teks", "A) teks", "(A) teks", "a. teks", atau tabel 2 kolom (huruf | teks). Huruf A–E. Soal tanpa opsi otomatis menjadi Uraian.');
         $section->addText('- Kunci jawaban: di dalam blok soal ("Kunci Jawaban: B"), di baris opsi ("B. 96 (kunci)", tanda "*", atau "✓"), atau daftar di akhir dokumen ("Kunci Jawaban: 1. B, 2. C, 5. C" / "Kunci Jawaban: B, C").');
+        $section->addText('- Skor/poin per soal: "Skor: 25" di dalam blok soal, atau daftar di akhir dokumen ("Skor: 1. 10, 2. 5, 3. 25" / "Skor: 10, 5, 25"). Nilai 1–100; soal tanpa skor memakai nilai bawaan 10.');
         $section->addText('- Tabel: soal boleh memuat tabel data; isi tabel ikut tersimpan sebagai bagian teks soal. Tabel opsi 2 kolom (huruf | teks) juga dikenali.');
         $section->addText('- Daftar otomatis Word: nomor soal "1., 2., 3." dan opsi "A., B., C." hasil Format > Numbering juga dikenali tanpa perlu diketik ulang.');
         $section->addText('- Soal bergambar: sisipkan gambar di dalam blok soal (di bawah teks soal, di antara opsi, atau di dalam tabel). Gambar pertama tiap soal yang disimpan.');
@@ -210,11 +243,14 @@ final class WordQuestionParser
         $essayRun = $section->addTextRun();
         $essayRun->addText('3. ');
         $essayRun->addText('Jelaskan proses fotosintesis secara singkat.', ['bold' => true]);
+        // Contoh skor inline: baris berlabel menempel pada soal ini.
+        $section->addText('Skor: 25');
         $section->addTextBreak();
 
         $essayRun = $section->addTextRun();
         $essayRun->addText('4. ');
         $essayRun->addText('Sebutkan tiga contoh perubahan wujud benda beserta contoh kegiatannya.', ['bold' => true]);
+        $section->addText('Skor: 25');
         $section->addTextBreak();
 
         /*
@@ -272,6 +308,9 @@ final class WordQuestionParser
         $section->addTextBreak();
 
         $section->addText('Kunci Jawaban: 1. B, 2. C, 5. C, 6. D');
+        // Soal 3 & 4 sudah membawa skor inline ("Skor: 25"); daftar bernomor
+        // melengkapi sisanya tanpa menimpa skor inline.
+        $section->addText('Skor: 1. 10, 2. 10, 5. 10, 6. 10');
 
         return $phpWord;
     }
@@ -915,8 +954,138 @@ final class WordQuestionParser
     }
 
     /**
+     * Petik baris skor/poin dari alur paragraf — dijalankan SEBELUM
+     * `collectGlobalAnswerKeys()` karena isi blok skor ("1. 10") memakai
+     * pola nomor yang sama dengan awal soal.
+     *
+     * Tiga bentuk yang dikenali:
+     *   - Berlabel & menempel pada soal: "Skor: 25" → tetap di alur agar
+     *     `segment()` memasangnya ke soal yang sedang berjalan.
+     *   - Daftar urut: "Skor: 10, 5, 25" → dipasang urut ke soal yang belum
+     *     punya skor.
+     *   - Blok "SKOR" berisi pasangan "1. 10" / "1 10" → dipasangkan ke
+     *     nomor soal ASLI, sehingga nomor tidak wajib berurutan.
+     *
+     * @param  list<array{html: string, plain: string, images: list<string>}>  $blocks
+     * @return array{
+     *     0: list<array{html: string, plain: string, images: list<string>}>,
+     *     1: list<int>,
+     *     2: array<int, int>
+     * }
+     */
+    private function collectGlobalScores(array $blocks): array
+    {
+        $flatScores = [];
+        $scoresByNumber = [];
+        $kept = [];
+        $inScoreSection = false;
+        $sawQuestion = false;
+
+        foreach ($blocks as $index => $block) {
+            $plain = trim($block['plain']);
+
+            if ($plain === '') {
+                $kept[] = $block;
+
+                continue;
+            }
+
+            // Judul blok skor: "SKOR" / "Poin Soal".
+            if ($this->isScoreHeading($plain)) {
+                $inScoreSection = true;
+
+                continue;
+            }
+
+            // Baris berlabel: "Skor: ..." / "Poin: ...".
+            if (preg_match(self::SCORE_LABEL_PATTERN, $plain, $match)) {
+                $payload = trim($match[1]);
+                $parsed = $this->parseScorePayload($payload);
+
+                if ($parsed === null) {
+                    // Label dikenali tetapi isinya bukan daftar skor (mis.
+                    // kalimat "Skor maksimal ujian ini 100.") — biarkan.
+                    $kept[] = $block;
+
+                    continue;
+                }
+
+                if ($parsed['byNumber'] !== null) {
+                    $scoresByNumber += $parsed['byNumber'];
+
+                    continue;
+                }
+
+                $scores = $parsed['flat'] ?? [];
+
+                /*
+                 * Satu skor tunggal adalah skor inline bila masih ada soal
+                 * berikutnya (menempel pada soal yang sedang berjalan). Di
+                 * akhir dokumen (atau sebelum soal pertama) baris itu
+                 * diperlakukan sebagai daftar global — perilaku lama untuk
+                 * "Kunci Jawaban: B" di penutup diteruskan ke skor.
+                 */
+                $keepInline = $sawQuestion
+                    && $this->hasQuestionStartAfter($blocks, $index);
+
+                if (count($scores) === 1 && $keepInline) {
+                    $kept[] = $block;
+
+                    continue;
+                }
+
+                foreach ($scores as $score) {
+                    $flatScores[] = $score;
+                }
+
+                continue;
+            }
+
+            // Isi blok skor: pasangan nomor–skor atau daftar angka.
+            if ($inScoreSection) {
+                $parsed = $this->parseScorePayload($plain);
+
+                if ($parsed !== null) {
+                    if ($parsed['byNumber'] !== null) {
+                        $scoresByNumber += $parsed['byNumber'];
+                    } else {
+                        foreach ($parsed['flat'] ?? [] as $score) {
+                            $flatScores[] = $score;
+                        }
+                    }
+
+                    continue;
+                }
+
+                // Bukan baris skor lagi → kembali ke alur paragraf normal.
+                $inScoreSection = false;
+            }
+
+            if ($this->blockStartsQuestion($block)) {
+                $sawQuestion = true;
+            }
+
+            $kept[] = $block;
+        }
+
+        return [$kept, $flatScores, $scoresByNumber];
+    }
+
+    /**
+     * Apakah blok ini judul blok skor/poin (tanpa isi)?
+     */
+    private function isScoreHeading(string $plain): bool
+    {
+        return (bool) preg_match(
+            '/^(?:skor|poin)(?:\s*soal)?\s*[:.\-]?\s*$/iu',
+            trim($plain),
+        );
+    }
+
+    /**
      * Apakah masih ada awal soal setelah blok ke-$index? Baris kunci lain
-     * (mis. "2. C" di daftar kunci) tidak dihitung sebagai soal.
+     * (mis. "2. C" di daftar kunci) maupun baris skor ("Skor: 1. 10") tidak
+     * dihitung sebagai soal.
      *
      * @param  list<array{html: string, plain: string, images: list<string>}>  $blocks
      */
@@ -933,6 +1102,13 @@ final class WordQuestionParser
 
             if ($this->isAnswerKeyHeading($plain)) {
                 return false;
+            }
+
+            // Baris skor (berlabel maupun isi blok skor) bukan soal.
+            if ($this->isScoreHeading($plain)
+                || preg_match(self::SCORE_LABEL_PATTERN, $plain)
+                || $this->parseScorePayload($plain) !== null) {
+                continue;
             }
 
             if (preg_match(self::ANSWER_KEY_LABEL_PATTERN, $plain)) {
@@ -1043,6 +1219,118 @@ final class WordQuestionParser
     }
 
     /**
+     * Baca isi skor/poin dalam berbagai bentuk.
+     *
+     * Diterima: "10" (satu skor), "10, 5, 25" (daftar urut, pemisah `,` `;`
+     * `:` `/`), "1. 10, 2. 5" / "1 - 10; 2 - 5" / "1 10 2 5" (pasangan nomor
+     * soal–skor, nomor memakai nomor ASLI soal).
+     *
+     * Setiap skor harus 1–100 (selaras validasi `points` di import & ujian).
+     * Bila SATU SAJA entri tidak sah, seluruh payload ditolak (null) dan
+     * barisnya diperlakukan sebagai teks biasa — bukan diambil sebagian,
+     * supaya daftar urut tidak bergeser diam-diam.
+     *
+     * Pemisah spasi sengaja TIDAK diterima untuk daftar urut: "10 5 25"
+     * ambigu dengan pasangan nomor–skor ("1 10" = soal 1 berpoin 10).
+     *
+     * @return array{flat: list<int>|null, byNumber: array<int, int>|null}|null
+     */
+    private function parseScorePayload(string $payload): ?array
+    {
+        $text = trim($payload);
+
+        if ($text === '') {
+            return null;
+        }
+
+        /*
+         * 1) Pasangan nomor soal–skor. Sisa teks setelah semua pasangan
+         *    dipotong tidak boleh memuat huruf maupun angka lagi: huruf
+         *    menandai kalimat biasa ("Skor: soal 1-10 mudah"), angka sisa
+         *    menandai daftar yang tidak tuntas — lebih aman ditolak daripada
+         *    salah dipetakan.
+         */
+        $pairPattern = '/(?<![\p{L}\d])(\d{1,3})\s*(?:[.)\]:\-–—]|\s)\s*(\d{1,3})(?![\p{L}\d])/u';
+
+        if (preg_match_all($pairPattern, $text, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE) > 0) {
+            $byNumber = [];
+            $cuts = [];
+
+            foreach ($matches as $match) {
+                $number = (int) $match[1][0];
+                $score = (int) $match[2][0];
+
+                if ($score < 1 || $score > 100) {
+                    $byNumber = [];
+
+                    break;
+                }
+
+                $byNumber[$number] ??= $score;
+                $cuts[] = [$match[0][1], strlen($match[0][0])];
+            }
+
+            if ($byNumber !== []) {
+                // Potong dari belakang supaya offset awal tidak bergeser.
+                usort($cuts, static fn (array $a, array $b): int => $b[0] <=> $a[0]);
+                $remainder = $text;
+
+                foreach ($cuts as [$offset, $length]) {
+                    $remainder = substr($remainder, 0, $offset).substr($remainder, $offset + $length);
+                }
+
+                if (! preg_match('/[\p{L}\d]/u', $remainder)) {
+                    return ['flat' => null, 'byNumber' => $byNumber];
+                }
+            }
+        }
+
+        // 2) Daftar skor urut: "10, 5, 25" / "10; 5; 25".
+        if (preg_match('/^(\d{1,3}(?:\s*[,;:\/]\s*\d{1,3})+)\s*\.?$/u', $text, $match)) {
+            $scores = array_map('intval', preg_split('/\s*[,;:\/]\s*/', trim($match[1])));
+
+            foreach ($scores as $score) {
+                if ($score < 1 || $score > 100) {
+                    return null;
+                }
+            }
+
+            return ['flat' => $scores, 'byNumber' => null];
+        }
+
+        // 3) Satu skor: "10" / "10." / "10)".
+        if (preg_match('/^(\d{1,3})\s*[.)]?\s*$/u', $text, $match)) {
+            $score = (int) $match[1];
+
+            if ($score < 1 || $score > 100) {
+                return null;
+            }
+
+            return ['flat' => [$score], 'byNumber' => null];
+        }
+
+        return null;
+    }
+
+    /**
+     * Skor eksplisit di dalam blok soal: "Skor: 25" / "Poin: 10".
+     */
+    private function matchInlineScore(string $plain): ?int
+    {
+        if (! preg_match(self::SCORE_LABEL_PATTERN, trim($plain), $match)) {
+            return null;
+        }
+
+        $parsed = $this->parseScorePayload($match[1]);
+
+        if ($parsed === null || $parsed['byNumber'] !== null || count($parsed['flat'] ?? []) !== 1) {
+            return null;
+        }
+
+        return $parsed['flat'][0];
+    }
+
+    /**
      * Segmentasi blok → butir soal mentah (belum disanitasi per-butir).
      *
      * Toleran terhadap variasi penulisan yang umum di dokumen guru:
@@ -1056,6 +1344,7 @@ final class WordQuestionParser
      *     images: list<string>,
      *     options: array<int, array{label: string, parts: list<string>}>,
      *     key: string|null,
+     *     points: int|null,
      *     source_number: int,
      * }>
      */
@@ -1157,6 +1446,7 @@ final class WordQuestionParser
                     'images' => [],
                     'options' => [],
                     'key' => null,
+                    'points' => null,
                     'source_number' => $start['number'],
                 ];
 
@@ -1218,7 +1508,21 @@ final class WordQuestionParser
                 continue;
             }
 
-            $isOption = $question['options'] !== [];
+            $inlineScore = $this->matchInlineScore($plain);
+            if ($inlineScore !== null) {
+                // Skor eksplisit menimpa skor global bernomor/urut. Baris
+                // skor dan baris kunci punya label masing-masing, jadi tidak
+                // saling merebut baris yang sama.
+                $question['points'] = $inlineScore;
+
+                continue;
+            }
+
+            // Baris berlabel skor yang gagal diparse tetap teks soal — bukan
+            // lanjutan opsi terakhir (label "Skor:" jelas meta-data, bukan
+            // bagian opsi).
+            $isOption = $question['options'] !== []
+                && ! preg_match(self::SCORE_LABEL_PATTERN, trim($plain));
 
             if ($isOption) {
                 $target = &$question['options'][count($question['options']) - 1]['parts'];
@@ -1249,7 +1553,7 @@ final class WordQuestionParser
      *
      * @param  list<array{html: string, plain: string, images: list<string>, list?: array{style: string|null, depth: int, format: string|null, start: int}|null}>  $blocks
      * @param  array{style: string|null, depth: int, format: string|null, start: int}  $list
-     * @param  array{textParts: list<string>, images: list<string>, options: array<int, array{label: string, parts: list<string>}>, key: string|null, source_number: int}|null  $question
+     * @param  array{textParts: list<string>, images: list<string>, options: array<int, array{label: string, parts: list<string>}>, key: string|null, points: int|null, source_number: int}|null  $question
      * @param  array<string, true>  $questionListStyles
      * @param  array<string, true>  $optionListStyles
      * @param  array<string, int>  $counters
@@ -1386,7 +1690,7 @@ final class WordQuestionParser
      * Label opsi untuk butir daftar huruf: A–E sesuai urutan opsi pada soal
      * berjalan. Batas 5 opsi tetap dijaga `classifyListBlock()`.
      *
-     * @param  array{textParts: list<string>, images: list<string>, options: array<int, array{label: string, parts: list<string>}>, key: string|null, source_number: int}|null  $question
+     * @param  array{textParts: list<string>, images: list<string>, options: array<int, array{label: string, parts: list<string>}>, key: string|null, points: int|null, source_number: int}|null  $question
      */
     private function nextListOptionLabel(?array $question): string
     {
@@ -1407,20 +1711,40 @@ final class WordQuestionParser
     {
         $plain = ltrim($plain);
 
+        /*
+         * Paragraf soal sering MEMILIH BARIS (Shift+Enter): "Bacalah pantun
+         * berikut!" lalu baris pantunnya, "Bacalah kutipan berikut!" lalu
+         * baris kutipannya. Regex di bawah memakai `$` tanpa flag /m — `$`
+         * hanya cocok di akhir string dan `.` tidak melewati `\n`, sehingga
+         * string ber-`\n` internal GAGAL cocok: soal itu tidak pernah
+         * terdeteksi (teksnya diserap butir sebelumnya, opsi/kunci/skornya
+         * menempel ke butir yang salah).
+         *
+         * Solusi: deteksi awal soal hanya melihat BARIS PERTAMA blok; baris
+         * lanjutan tetap milik blok ini dan ikut diserap sebagai teks soal —
+         * `absorbBlock`/`stripPrefix` memotong prefix dari awal blok, jadi
+         * prefix dari baris pertama tetap menghapus penandanya dengan benar.
+         */
+        $head = $plain;
+        $lineEnd = strpos($plain, "\n");
+        if ($lineEnd !== false) {
+            $head = substr($plain, 0, $lineEnd);
+        }
+
         // Label eksplisit: "Soal 1.", "Nomor 1)", "No. 1", "Q1."
         if (preg_match(
             '/^(?:soal|nomor|no|q)\s*[.:\-)]?\s*(\d{1,3})\s*(?:([.)\]:]|[-–—])\s*|\s+)(.*)$/iu',
-            $plain,
+            $head,
             $match,
         )) {
             $rest = $match[3];
-            $prefix = substr($plain, 0, strlen($plain) - strlen($rest));
+            $prefix = substr($head, 0, strlen($head) - strlen($rest));
 
             return ['prefix' => $prefix, 'number' => (int) $match[1], 'rest' => $rest];
         }
 
         // Nomor polos: "1. Teks", "1) Teks", "1.Teks", "1 - Teks".
-        if (preg_match('/^(\d{1,3})\s*([.)\]:]|[-–—])(\s*)(.*)$/u', $plain, $match)) {
+        if (preg_match('/^(\d{1,3})\s*([.)\]:]|[-–—])(\s*)(.*)$/u', $head, $match)) {
             $separator = $match[2];
             $space = $match[3];
             $rest = $match[4];
@@ -1435,7 +1759,7 @@ final class WordQuestionParser
                 return null;
             }
 
-            $prefix = substr($plain, 0, strlen($plain) - strlen($rest));
+            $prefix = substr($head, 0, strlen($head) - strlen($rest));
 
             return ['prefix' => $prefix, 'number' => (int) $match[1], 'rest' => $rest];
         }

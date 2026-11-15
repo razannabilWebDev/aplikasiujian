@@ -73,6 +73,7 @@
                             <th class="py-3 pr-4 font-semibold">Kode</th>
                             <th class="py-3 pr-4 font-semibold">Deskripsi</th>
                             <th class="py-3 pr-4 font-semibold">Pakai</th>
+                            <th class="py-3 pr-4 font-semibold">Pengampu</th>
                             <th class="py-3 pr-6 text-right font-semibold">Aksi</th>
                         </tr>
                     </thead>
@@ -97,6 +98,14 @@
                                             {{ $subject->exams_count }} ujian
                                         </x-badge>
                                     </div>
+                                </td>
+                                {{-- Guru pengampu (PRD § 4H). Nol = belum ada
+                                     penetapan; guru mana pun belum bisa salin
+                                     ujian se-mapel milik mapel ini. --}}
+                                <td class="py-3 pr-4">
+                                    <x-badge :variant="$subject->teachers_count > 0 ? 'info' : 'neutral'">
+                                        {{ $subject->teachers_count }} guru
+                                    </x-badge>
                                 </td>
                                 <td class="py-3 pr-6">
                                     <div class="flex items-center justify-end gap-1">
